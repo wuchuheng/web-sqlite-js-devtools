@@ -47,6 +47,13 @@ export function readReport(event: Event): PageMessage | undefined {
       })),
     };
   }
+  if (message?.type === "changed" && isInstance(message)) {
+    return {
+      type: "changed",
+      name: message.name,
+      instanceId: message.instanceId,
+    };
+  }
   if (
     message?.type === "log-entry"
     && ["info", "warn", "debug", "error"].includes(message.level)

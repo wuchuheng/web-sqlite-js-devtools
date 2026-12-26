@@ -1,202 +1,308 @@
 import { useState } from "react";
 import { useDatabases } from "@/devtools/contexts/DatabaseRefreshContext";
-import { databaseService } from "@/devtools/services/databaseService";
+import { useDatabaseRevision } from "@/devtools/hooks/useDatabaseRevision";
 import { useInspectedWindowRequest } from "@/devtools/hooks/useInspectedWindowRequest";
+import {
+  devRelease,
+  devRollback,
+  getReleases,
+  type ReleaseInfo,
+} from "@/devtools/services/databaseService";
+import { databaseLabel } from "@/devtools/utils/databaseNames";
+import { planRollback, validateVersion } from "./versions";
+import "./release-tools.css";
 
-/**
- * MigrationTab component
- *
- * @remarks
- * - Migration SQL editor (placeholder for CodeMirror)
- * - Version input (semantic version)
- * - Test release button
- * - Rollback to version button
- * - Shows current database version
- *
- * @returns JSX.Element - Migration tab layout
- */
+const History = ({ entries }: { entries: ReleaseInfo[] }) => (
+  <section className="release-history">
+    <h3>Version history</h3>
+    {entries
+      .slice()
+      .reverse()
+      .map((entry, index) => (
+        <details key={entry.version}>
+          <summary>
+            {entry.version} · {entry.mode}{" "}
+            {index === 0 && <strong>Active</strong>}
+          </summary>
+          {entry.migrationSQL ? (
+            <>
+              <h4>Migration SQL</h4>
+              <pre>{entry.migrationSQL}</pre>
+            </>
+          ) : (
+            <p>No migration SQL recorded.</p>
+          )}
+          {entry.seedSQL && (
+            <>
+              <h4>Seed SQL</h4>
+              <pre>{entry.seedSQL}</pre>
+            </>
+          )}
+        </details>
+      ))}
+  </section>
+);
+
 export const MigrationTab = () => {
   const { target } = useDatabases();
-
-  const [version, setVersion] = useState("1.0.0");
-  const [migrationSQL, setMigrationSQL] = useState(
-    "-- Migration SQL here\nALTER TABLE ...",
+  const revision = useDatabaseRevision(target);
+  const history = useInspectedWindowRequest(
+    () => getReleases(target),
+    [target?.instanceId, revision],
+    [],
+    { enabled: !!target },
   );
-  const [isTesting, setIsTesting] = useState(false);
-  const [result, setResult] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  // Fetch current database version
-  const {
-    data: versionInfo,
-    isLoading: versionLoading,
-    reload: reloadVersion,
-  } = useInspectedWindowRequest(
-    () => databaseService.getDbVersion(target),
-    [target?.instanceId],
-    null,
-  );
-
-  const handleTestRelease = async () => {
-    if (!target) {
-      return;
-    }
-
-    setIsTesting(true);
-    setError(null);
-    setResult(null);
-
-    try {
-      const response = await databaseService.devRelease(
-        target,
-        version,
-        migrationSQL,
-        undefined, // No seed SQL for migration tab
-      );
-
-      if (response.stale) {
-        return;
-      }
-      if (response.success && response.data) {
-        setResult(`Dev version created: ${response.data.devVersion}`);
-      } else {
-        setError(response.error ?? "Failed to create dev version");
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setIsTesting(false);
-    }
-  };
-
-  const handleRollback = async () => {
-    if (!target) {
-      return;
-    }
-
-    setIsTesting(true);
-    setError(null);
-    setResult(null);
-
-    try {
-      const response = await databaseService.devRollback(target, version);
-
-      if (response.stale) {
-        return;
-      }
-      if (response.success && response.data) {
-        setResult(`Rolled back to version: ${response.data.currentVersion}`);
-      } else {
-        setError(response.error ?? "Failed to rollback");
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setIsTesting(false);
-    }
-  };
+  const [version, setVersion] = useState("");
+  const [migration, setMigration] = useState("");
+  const [seed, setSeed] = useState("");
+  const [destination, setDestination] = useState("");
+  const [review, setReview] = useState<{
+    action: "create" | "rollback";
+    from: string;
+  }>();
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<{
+    error: boolean;
+    message: string;
+  }>();
 
   if (!target) {
-    return (
-      <div className="p-4 text-sm text-secondary-500">
-        No database selected.
-      </div>
-    );
+    return null;
   }
+  const current = history.data.at(-1);
+  const { targets, removed } = planRollback(history.data, destination);
+  const validation =
+    current && version ? validateVersion(version, current.version) : undefined;
+  const canCreate = !!version && !validation && !!migration.trim();
+  const canRollback = removed.length > 0;
+  const pending =
+    review?.from === current?.version ? review?.action : undefined;
+  const ready = !busy && !history.error && !history.isLoading;
+  const label = databaseLabel(target);
+
+  const confirm = async () => {
+    if (
+      !current
+      || !ready
+      || !pending
+      || !(pending === "create" ? canCreate : canRollback)
+    ) {
+      return;
+    }
+    setBusy(true);
+    setFeedback(undefined);
+    try {
+      const response =
+        pending === "create"
+          ? await devRelease(
+              target,
+              version,
+              migration,
+              seed.trim() ? seed : undefined,
+              current.version,
+            )
+          : await devRollback(target, destination, current.version);
+      if (response.stale) {
+        return;
+      }
+      if (!response.success) {
+        setFeedback({
+          error: true,
+          message: response.error || "Version change failed.",
+        });
+        return;
+      }
+      setFeedback({
+        error: false,
+        message:
+          pending === "create"
+            ? "Created development version " + version + "."
+            : "Rolled back to " + destination + ".",
+      });
+      setDestination("");
+      if (pending === "create") {
+        setVersion("");
+        setMigration("");
+        setSeed("");
+      }
+    } finally {
+      setReview(undefined);
+      await history.reload();
+      setBusy(false);
+    }
+  };
 
   return (
-    <div className="flex flex-col h-full">
-      {/* Helper Notice */}
-      <div className="p-4 bg-primary-50 border-b border-primary-200">
-        <p className="text-xs text-primary-600">
-          Test your migration SQL safely. A dev version will be created and you
-          can rollback when done.
+    <section className="release-tools">
+      <div className="release-heading">
+        <h2>{label}</h2>
+        {current && !history.error && (
+          <span>
+            Active · {current.version} · {current.mode}
+          </span>
+        )}
+        <button
+          disabled={busy || history.isLoading}
+          onClick={() => {
+            setReview(undefined);
+            void history.reload();
+          }}
+        >
+          Refresh
+        </button>
+      </div>
+      {history.error ? (
+        <p role="alert">{history.error}</p>
+      ) : !current ? (
+        <p role="status">
+          {history.isLoading
+            ? "Reading versions…"
+            : "No release history available."}
         </p>
-      </div>
-
-      <div className="flex-1 flex flex-col p-4 overflow-auto">
-        {/* Current Version Info */}
-        <div className="mb-4">
-          <label className="block text-sm font-medium text-secondary-700 mb-1">
-            Current Version
-          </label>
-          <div className="flex items-center gap-2">
-            <span className="px-3 py-1 bg-secondary-100 text-secondary-700 text-sm rounded">
-              {versionLoading
-                ? "Loading..."
-                : (versionInfo?.version ?? "0.0.0")}
-            </span>
-            <button
-              onClick={reloadVersion}
-              className="text-primary-600 hover:text-primary-700 text-xs"
-              type="button"
-            >
-              Refresh
-            </button>
+      ) : (
+        <>
+          {feedback && (
+            <p role={feedback.error ? "alert" : "status"}>{feedback.message}</p>
+          )}
+          <div className="release-layout">
+            <div className="release-editor">
+              {current.mode === "dev" && (
+                <section className="release-editor">
+                  <h3>Roll back</h3>
+                  <div className="release-actions">
+                    <select
+                      value={canRollback ? destination : ""}
+                      aria-label="Rollback target"
+                      disabled={busy || !!pending}
+                      onChange={(event) => {
+                        setDestination(event.target.value);
+                        setFeedback(undefined);
+                      }}
+                    >
+                      <option value="">Select a version…</option>
+                      {targets.map((entry) => (
+                        <option key={entry.version} value={entry.version}>
+                          {entry.version} · {entry.mode}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      disabled={!canRollback || !ready || !!pending}
+                      onClick={() => {
+                        setFeedback(undefined);
+                        setReview({
+                          action: "rollback",
+                          from: current.version,
+                        });
+                      }}
+                    >
+                      Review rollback
+                    </button>
+                  </div>
+                  {pending === "rollback" && canRollback && (
+                    <div className="release-confirm">
+                      <p>
+                        Switch {label} to {destination}? This permanently
+                        deletes all data in {removed.join(", ")}.
+                      </p>
+                      <div className="release-actions">
+                        <button
+                          className="release-danger"
+                          disabled={!ready}
+                          onClick={confirm}
+                        >
+                          {busy ? "Rolling back…" : "Confirm rollback"}
+                        </button>
+                        <button
+                          disabled={busy}
+                          onClick={() => setReview(undefined)}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </section>
+              )}
+              <h3>New development version</h3>
+              <p>
+                Apply SQL to a copy and switch the app to it. Roll back to the
+                last release before shipping a new version.
+              </p>
+              <fieldset
+                disabled={busy || !!pending}
+                onChange={() => setFeedback(undefined)}
+              >
+                <label>
+                  Version
+                  <input
+                    value={version}
+                    placeholder="x.y.z"
+                    onChange={(event) => setVersion(event.target.value)}
+                  />
+                </label>
+                {validation && <p role="alert">{validation}</p>}
+                <label>
+                  Migration SQL
+                  <textarea
+                    spellCheck={false}
+                    value={migration}
+                    rows={5}
+                    onChange={(event) => setMigration(event.target.value)}
+                  />
+                </label>
+                <label>
+                  Seed SQL (optional)
+                  <textarea
+                    spellCheck={false}
+                    value={seed}
+                    rows={3}
+                    onChange={(event) => setSeed(event.target.value)}
+                  />
+                </label>
+              </fieldset>
+              {pending === "create" ? (
+                <div className="release-confirm">
+                  <p>
+                    Create {version} from {current.version}? The app will read
+                    and write the new copy of {label}, including after
+                    reopening.
+                  </p>
+                  <div className="release-actions">
+                    <button
+                      className="release-primary"
+                      disabled={!ready}
+                      onClick={confirm}
+                    >
+                      {busy ? "Creating…" : "Create and switch"}
+                    </button>
+                    <button
+                      disabled={busy}
+                      onClick={() => setReview(undefined)}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="release-actions">
+                  <button
+                    className="release-primary"
+                    disabled={!ready || !canCreate || !!pending}
+                    onClick={() => {
+                      setFeedback(undefined);
+                      setReview({ action: "create", from: current.version });
+                    }}
+                  >
+                    Review changes
+                  </button>
+                </div>
+              )}
+            </div>
+            <History entries={history.data} />
           </div>
-        </div>
-
-        {/* Version Input */}
-        <div className="mb-4">
-          <label className="block text-sm font-medium text-secondary-700 mb-1">
-            New Version
-          </label>
-          <input
-            type="text"
-            value={version}
-            onChange={(e) => setVersion(e.target.value)}
-            placeholder="1.0.0"
-            className="w-full px-3 py-2 border border-secondary-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary-500 text-sm"
-          />
-        </div>
-
-        {/* Migration SQL Editor */}
-        <div className="mb-4 flex-1 flex flex-col">
-          <label className="block text-sm font-medium text-secondary-700 mb-1">
-            Migration SQL
-          </label>
-          <textarea
-            value={migrationSQL}
-            onChange={(e) => setMigrationSQL(e.target.value)}
-            className="flex-1 w-full p-3 font-mono text-sm border border-secondary-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary-500 resize-none"
-            placeholder="-- Enter migration SQL here..."
-          />
-        </div>
-
-        {/* Action Buttons */}
-        <div className="flex items-center gap-2">
-          <button
-            onClick={handleTestRelease}
-            disabled={isTesting}
-            className="px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-md hover:bg-primary-700 disabled:bg-secondary-400 disabled:cursor-not-allowed"
-            type="button"
-          >
-            {isTesting ? "Testing..." : "Test Release"}
-          </button>
-
-          <button
-            onClick={handleRollback}
-            disabled={isTesting}
-            className="px-4 py-2 bg-error-600 text-white text-sm font-medium rounded-md hover:bg-error-700 disabled:bg-secondary-400 disabled:cursor-not-allowed"
-            type="button"
-          >
-            Rollback
-          </button>
-        </div>
-
-        {/* Result/Error Messages */}
-        {result && (
-          <div className="mt-4 p-3 bg-success-50 border border-success-200 rounded-md">
-            <p className="text-sm text-success-600">{result}</p>
-          </div>
-        )}
-
-        {error && (
-          <div className="mt-4 p-3 bg-error-50 border border-error-200 rounded-md">
-            <p className="text-sm text-error-600">{error}</p>
-          </div>
-        )}
-      </div>
-    </div>
+        </>
+      )}
+    </section>
   );
 };

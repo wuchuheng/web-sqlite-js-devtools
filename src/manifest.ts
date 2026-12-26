@@ -7,7 +7,8 @@ const isDev = process.env.NODE_ENV == "development";
 export default defineManifest({
   name: `${packageData.displayName || packageData.name}${isDev ? ` ➡️ Dev` : ""}`,
   description: packageData.description,
-  version: packageData.version,
+  version: packageData.version.replace("-beta.", "."),
+  version_name: packageData.version,
   manifest_version: 3,
   icons: {
     16: "img/logo-16.png",

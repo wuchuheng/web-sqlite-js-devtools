@@ -6,17 +6,44 @@ import type {
   PageSnapshot,
 } from "../../shared/messages";
 import { monitorAndNotifyBackground } from "../../shared/web-sqlite/monitor";
-import { execSQL, getDbVersion, queryTableData } from "./databaseService";
-import { receiveLog, selectedLogs, selectTarget } from "./inspectionSession";
+import {
+  execSQL,
+  executeSQL,
+  getDbVersion,
+  previewSeed,
+  queryTableData,
+} from "./databaseService";
+import {
+  receiveLog,
+  receiveChange,
+  selectedRevision,
+  clearLogs,
+  selectedLogs,
+  selectTarget,
+} from "./inspectionSession";
 
 test("only the selected document and live instance receive commands, replies and logs", async (t) => {
   const page = new EventTarget();
   const frame = { tabId: 3, frameId: 4, documentId: "child" };
   let replyDocument = frame.documentId;
   let calls = 0;
+  let runs = 0;
   const db = {
-    query: async (sql: string) =>
-      sql.startsWith("SELECT COUNT") ? [{ total: 1 }] : [{ marker: "child" }],
+    query: async (sql: string) => {
+      if (sql === "INSERT RETURNING") {
+        runs++;
+        return [
+          {
+            n: 9223372036854775807n,
+            bytes: new Uint8Array([0, 255]),
+            nothing: null,
+          },
+        ];
+      }
+      return sql.startsWith("SELECT COUNT")
+        ? [{ total: 1 }]
+        : [{ marker: "child" }];
+    },
     exec: async () => ({ changes: ++calls }),
     onLog: () => () => {},
   };
@@ -87,6 +114,39 @@ test("only the selected document and live instance receive commands, replies and
   receiveLog({ ...log, instanceId: "other" });
   receiveLog(log);
   deepStrictEqual(selectedLogs(target), [log]);
+  clearLogs(other);
+  deepStrictEqual(selectedLogs(target), [log]);
+  clearLogs(target);
+  deepStrictEqual(selectedLogs(target), []);
+  receiveChange(other);
+  equal(selectedRevision(target), 0);
+  const legacyResult = await executeSQL(target, "INSERT RETURNING");
+  deepStrictEqual(legacyResult.data?.columns, ["n", "bytes", "nothing"]);
+  deepStrictEqual(legacyResult.data?.rows, [
+    [9223372036854775807n, new Uint8Array([0, 255]), null],
+  ]);
+  equal(selectedRevision(target), 1);
+  equal(runs, 1);
+  equal(calls, 0);
+  equal((await previewSeed(target, "DROP TABLE users")).success, false);
+  Object.assign(db, {
+    devTool: {
+      execute: async (sql: string) => {
+        runs++;
+        if (sql === "fail") {
+          throw new Error("execution failed");
+        }
+        return { columns: ["n", "n"], rows: [], changes: 0, duration: 1 };
+      },
+    },
+  });
+  const inspected = await executeSQL(target, "empty");
+  deepStrictEqual(inspected.data?.columns, ["n", "n"]);
+  equal((await executeSQL(target, "fail")).success, false);
+  equal(runs, 3);
+  equal(calls, 0);
+  equal(selectedRevision(target), 1);
+  Reflect.deleteProperty(db, "devTool");
   const pending = execSQL(target, "original");
   selectTarget(other);
   selectTarget(target);

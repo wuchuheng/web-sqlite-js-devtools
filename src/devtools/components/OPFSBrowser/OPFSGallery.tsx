@@ -1,11 +1,12 @@
-import { useState, useCallback, useEffect } from "react";
-import { FaFile, FaExclamationTriangle } from "react-icons/fa";
+import { useState, useCallback } from "react";
+import { FaExclamationTriangle } from "react-icons/fa";
 import { FileTree } from "./FileTree";
 import { DeleteConfirmModal } from "./DeleteConfirmModal";
 import { Toast, type ToastProps } from "./Toast";
 import { FilePreview } from "./FilePreview";
 import { ResizeHandle } from "@/devtools/components/Shared/ResizeHandle";
-import { PageHeader } from "@/devtools/components/Shared/PageHeader";
+import { FiFolder, FiRefreshCw } from "react-icons/fi";
+import "./opfs.css";
 import { databaseService } from "@/devtools/services/databaseService";
 import type { OpfsFileEntry } from "@/devtools/services/databaseService";
 
@@ -26,7 +27,12 @@ import type { OpfsFileEntry } from "@/devtools/services/databaseService";
  */
 export const OPFSGallery = () => {
   // 8. Panel width state (TASK-318: Two-panel layout)
-  const [leftPanelWidth, setLeftPanelWidth] = useState<number>(350);
+  const [leftPanelWidth, setLeftPanelWidth] = useState<number>(294);
+  const [revision, setRevision] = useState(0);
+  const refresh = () => {
+    setRevision((n) => n + 1);
+    setSelectedFile(null);
+  };
 
   // 9. Selected file state (TASK-318: File preview)
   const [selectedFile, setSelectedFile] = useState<OpfsFileEntry | null>(null);
@@ -67,21 +73,6 @@ export const OPFSGallery = () => {
       const result = await databaseService.downloadOpfsFile(path);
 
       if (result.success && result.data) {
-        const { blobUrl, filename } = result.data;
-
-        // Create temporary link and trigger download
-        const link = document.createElement("a");
-        link.href = blobUrl;
-        link.download = filename;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-
-        // Clean up blob URL after a short delay
-        setTimeout(() => {
-          URL.revokeObjectURL(blobUrl);
-        }, 1000);
-
         setDownloadStatus({
           isDownloading: false,
           filename: null,
@@ -133,6 +124,7 @@ export const OPFSGallery = () => {
         }
       }
 
+      refresh();
       // Show success toast
       setToast({
         isVisible: true,
@@ -186,27 +178,21 @@ export const OPFSGallery = () => {
     setLeftPanelWidth((prevWidth) => prevWidth + deltaX);
   }, []);
 
-  // 7. Clear download status on mount
-  useEffect(() => {
-    return () => {
-      setDownloadStatus({
-        isDownloading: false,
-        filename: null,
-        error: null,
-      });
-    };
-  }, []);
-
   return (
-    <div className="flex flex-col h-full bg-slate-100">
-      <div className="flex flex-col flex-1 min-h-0  bg-white shadow-sm ring-1 ring-slate-200 overflow-hidden">
-        {/* Header */}
-        <PageHeader className="flex items-center gap-3 px-4">
-          <FaFile className="text-emerald-600" size={18} />
-          <h2 className="text-base font-semibold text-slate-800">
-            OPFS File Browser
-          </h2>
-        </PageHeader>
+    <div className="opfs-browser flex flex-col h-full">
+      <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+        <header className="opfs-heading">
+          <FiFolder /> Origin private file system
+          <button
+            type="button"
+            className="db-icon"
+            aria-label="Refresh OPFS"
+            title="Refresh OPFS"
+            onClick={refresh}
+          >
+            <FiRefreshCw />
+          </button>
+        </header>
 
         {/* Download Status */}
         {downloadStatus.isDownloading && (
@@ -241,14 +227,15 @@ export const OPFSGallery = () => {
         )}
 
         {/* File Tree (TASK-318: Two-panel layout) */}
-        <div className="flex flex-1 min-h-0 overflow-hidden bg-slate-50 relative">
+        <div className="opfs-body flex flex-1 min-h-0 overflow-hidden relative">
           {/* Left Panel: File Tree */}
           <div
             style={{ width: `${leftPanelWidth}px` }}
-            className="relative flex flex-col overflow-hidden bg-slate-50 border-r border-slate-200"
+            className="opfs-tree relative flex flex-col overflow-hidden border-r"
           >
             <div className="flex-1 overflow-auto py-2">
               <FileTree
+                key={revision}
                 onDownload={handleDownload}
                 onDelete={handleDeleteClick}
                 onFileSelect={setSelectedFile}
@@ -268,7 +255,7 @@ export const OPFSGallery = () => {
 
           {/* Right Panel: Preview (TASK-318: FilePreview) */}
           <div className="flex-1 flex flex-col overflow-hidden bg-white">
-            <FilePreview file={selectedFile} />
+            <FilePreview key={selectedFile?.path} file={selectedFile} />
           </div>
         </div>
       </div>

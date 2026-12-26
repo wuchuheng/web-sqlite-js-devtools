@@ -297,52 +297,21 @@ export const useKeyboardShortcuts = (): UseKeyboardShortcutsResult => {
     const dbname = dbnameMatch[1];
 
     const navShortcuts: KeyboardShortcut[] = [
-      {
-        id: "nav-tables",
-        label: "Ctrl+1",
-        combo: "ctrl+1",
-        description: "Go to Tables tab",
-        handler: () => navigate(`/openedDB/${dbname}/tables`),
-        activeRoute: /^\/openedDB\/.+/,
-        preventDefault: true,
-      },
-      {
-        id: "nav-query",
-        label: "Ctrl+2",
-        combo: "ctrl+2",
-        description: "Go to Query tab",
-        handler: () => navigate(`/openedDB/${dbname}/query`),
-        activeRoute: /^\/openedDB\/.+/,
-        preventDefault: true,
-      },
-      {
-        id: "nav-migration",
-        label: "Ctrl+3",
-        combo: "ctrl+3",
-        description: "Go to Migration tab",
-        handler: () => navigate(`/openedDB/${dbname}/migration`),
-        activeRoute: /^\/openedDB\/.+/,
-        preventDefault: true,
-      },
-      {
-        id: "nav-seed",
-        label: "Ctrl+4",
-        combo: "ctrl+4",
-        description: "Go to Seed tab",
-        handler: () => navigate(`/openedDB/${dbname}/seed`),
-        activeRoute: /^\/openedDB\/.+/,
-        preventDefault: true,
-      },
-      {
-        id: "nav-about",
-        label: "Ctrl+5",
-        combo: "ctrl+5",
-        description: "Go to About tab",
-        handler: () => navigate(`/openedDB/${dbname}/about`),
-        activeRoute: /^\/openedDB\/.+/,
-        preventDefault: true,
-      },
-    ];
+      ["tables", "Tables"],
+      ["query", "Query"],
+      ["logs", "Log"],
+      ["migration", "Migration"],
+      ["seed", "Seed"],
+      ["about", "About"],
+    ].map(([path, label], index) => ({
+      id: "nav-" + path,
+      label: "Ctrl+" + (index + 1),
+      combo: "ctrl+" + (index + 1),
+      description: "Go to " + label + " tab",
+      handler: () => navigate(`/openedDB/${dbname}/${path}`),
+      activeRoute: /^\/openedDB\/.+/,
+      preventDefault: true,
+    }));
 
     for (const shortcut of navShortcuts) {
       registerShortcut(shortcut);
@@ -417,7 +386,9 @@ export const useKeyboardShortcuts = (): UseKeyboardShortcutsResult => {
    */
   const handleKeyDown = useCallback(
     (event: KeyboardEvent) => {
-      // Don't trigger if user is typing in editable element
+      if (event.defaultPrevented || event.isComposing || event.repeat) {
+        return;
+      }
       if (isEditableElement(event.target as HTMLElement)) {
         return;
       }
@@ -462,9 +433,7 @@ export const useKeyboardShortcuts = (): UseKeyboardShortcutsResult => {
   const shortcutCategories: ShortcutCategory[] = [
     {
       name: "Global Shortcuts",
-      shortcuts: Array.from(shortcuts.values()).filter(
-        (s) => !s.activeRoute || s.activeRoute.test(location.pathname),
-      ),
+      shortcuts: Array.from(shortcuts.values()).filter((s) => !s.activeRoute),
     },
     {
       name: "Navigation",

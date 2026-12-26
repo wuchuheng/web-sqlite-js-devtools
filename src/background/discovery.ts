@@ -4,6 +4,7 @@ import {
   PANEL_PORT,
   RELAY_PORT,
   REQUEST_SNAPSHOT,
+  type ChangeMessage,
   type LogEntryMessage,
   type PageMessage,
   type TabState,
@@ -20,7 +21,10 @@ function publish(tabId: number) {
   sendToPanels(tabId, state);
 }
 
-function sendToPanels(tabId: number, data: TabState | LogEntryMessage) {
+function sendToPanels(
+  tabId: number,
+  data: TabState | LogEntryMessage | ChangeMessage,
+) {
   for (const [port, watched] of panels) {
     if (watched === tabId) {
       port.postMessage(data);
@@ -62,6 +66,10 @@ function attachDocument(port: Port) {
           db.name === message.name && db.instanceId === message.instanceId,
       )
     ) {
+      if (message.type === "changed") {
+        sendToPanels(tabId, { ...message, tabId, frameId, documentId });
+        return;
+      }
       sendToPanels(tabId, {
         ...message,
         database: message.name,

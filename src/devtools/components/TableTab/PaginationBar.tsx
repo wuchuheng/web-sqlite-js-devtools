@@ -1,28 +1,13 @@
-import { RefreshIcon } from "../Icon";
+import { useState, useEffect } from "react";
 import {
-  MdFirstPage,
-  MdNavigateBefore,
-  MdNavigateNext,
-  MdLastPage,
-} from "react-icons/md";
+  FiChevronsLeft,
+  FiChevronsRight,
+  FiChevronLeft,
+  FiChevronRight,
+  FiRefreshCw,
+} from "react-icons/fi";
+import { pageSummary } from "../TablesTab/explorer";
 
-/**
- * Pagination bar component
- *
- * @remarks
- * Displays a minimized pagination bar with row count indicator and refresh button.
- * Design matches the screenshot with compact height and clean layout.
- *
- * @param props.page - Current page number (0-indexed)
- * @param props.total - Total number of rows
- * @param props.limit - Rows per page
- * @param props.loading - Loading state
- * @param props.onPageChange - Callback when page changes (reserved for future use)
- * @param props.onLimitChange - Callback when limit changes (reserved for future use)
- * @param props.onRefresh - Callback when refresh is clicked
- *
- * @returns JSX.Element - Pagination bar
- */
 interface PaginationBarProps {
   page: number;
   total: number;
@@ -33,112 +18,90 @@ interface PaginationBarProps {
   onRefresh: () => void;
 }
 
-const _LIMIT_OPTIONS = [10, 25, 50, 100, 500] as const;
-
 export const PaginationBar = ({
   page,
   total,
   limit,
-  loading = false,
+  loading,
   onPageChange,
-  onLimitChange: _onLimitChange,
+  onLimitChange,
   onRefresh,
 }: PaginationBarProps) => {
-  const totalPages = Math.ceil(total / limit);
-  const currentPage = page + 1; // Convert to 1-indexed for display
-
-  const handleGoToPage = () => {
-    const input = document.querySelector(
-      'input[name="page-number"]',
-    ) as HTMLInputElement;
-    if (input) {
-      const targetPage = parseInt(input.value, 10);
-      if (targetPage >= 1 && targetPage <= totalPages) {
-        onPageChange(targetPage - 1); // Convert back to 0-indexed
-      }
+  const last = Math.max(0, Math.ceil(total / limit) - 1);
+  const [entry, setEntry] = useState(String(page + 1));
+  useEffect(() => setEntry(String(page + 1)), [page]);
+  const go = () => {
+    const index = Number(entry) - 1;
+    if (Number.isInteger(index) && index >= 0 && index <= last) {
+      onPageChange(index);
+    } else {
+      setEntry(String(page + 1));
     }
   };
+  const step = (
+    label: string,
+    Icon: typeof FiChevronRight,
+    destination: number,
+  ) => (
+    <button
+      type="button"
+      className="db-icon"
+      aria-label={label}
+      title={label}
+      onClick={() => onPageChange(destination)}
+      disabled={
+        loading || destination < 0 || destination > last || destination === page
+      }
+    >
+      <Icon />
+    </button>
+  );
 
   return (
-    <div className="flex items-center justify-between px-3 py-1.5 bg-gray-50 border-t border-gray-200">
-      {/* Left side: Refresh button */}
+    <footer className="db-pagination">
       <button
         type="button"
+        className="db-icon"
         onClick={onRefresh}
         disabled={loading}
-        className="flex items-center justify-center w-6 h-6 text-gray-500 hover:text-gray-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-        title="Refresh"
+        title="Refresh rows"
+        aria-label="Refresh rows"
       >
-        <RefreshIcon size={14} className={loading ? "animate-spin" : ""} />
+        <FiRefreshCw />
       </button>
-
-      {/* Right side: Page navigation controls */}
-      <div className="flex items-center gap-1">
-        {/* First page button */}
-        <button
-          type="button"
-          onClick={() => onPageChange(0)}
-          disabled={page === 0 || loading || totalPages === 0}
-          className="flex items-center justify-center w-6 h-6 text-gray-500 hover:text-gray-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-          title="First page"
-        >
-          <MdFirstPage size={16} />
-        </button>
-
-        {/* Previous page button */}
-        <button
-          type="button"
-          onClick={() => onPageChange(page - 1)}
-          disabled={page === 0 || loading || totalPages === 0}
-          className="flex items-center justify-center w-6 h-6 text-gray-500 hover:text-gray-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-          title="Previous page"
-        >
-          <MdNavigateBefore size={18} />
-        </button>
-
-        {/* Page number input */}
+      <span role="status">{pageSummary(total, page, limit)}</span>
+      <select
+        aria-label="Rows per page"
+        value={limit}
+        onChange={(e) => onLimitChange(Number(e.target.value))}
+      >
+        {[10, 25, 50, 100, 500].map((n) => (
+          <option key={n} value={n}>
+            {n} / page
+          </option>
+        ))}
+      </select>
+      <div>
+        {step("First page", FiChevronsLeft, 0)}
+        {step("Previous page", FiChevronLeft, page - 1)}
         <input
           type="number"
-          name="page-number"
+          disabled={!total || loading}
           min={1}
-          max={totalPages || 1}
-          defaultValue={currentPage}
-          disabled={loading || totalPages === 0}
-          className="w-14 h-6 px-1.5 text-xs text-center border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed"
+          max={last + 1}
+          value={entry}
+          aria-label="Page number"
+          onChange={(e) => setEntry(e.target.value)}
+          onBlur={go}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.currentTarget.blur();
+            }
+          }}
         />
-
-        {/* Go button */}
-        <button
-          type="button"
-          onClick={handleGoToPage}
-          disabled={loading || totalPages === 0}
-          className="h-6 px-2 text-xs font-medium text-gray-600 bg-white border border-gray-300 rounded hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-        >
-          Go
-        </button>
-
-        {/* Next page button */}
-        <button
-          type="button"
-          onClick={() => onPageChange(page + 1)}
-          disabled={page >= totalPages - 1 || loading || totalPages === 0}
-          className="flex items-center justify-center w-6 h-6 text-gray-500 hover:text-gray-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-          title="Next page"
-        >
-          <MdNavigateNext size={18} />
-        </button>
-
-        {/* Last page button */}
-        <button
-          type="button"
-          onClick={() => onPageChange(Math.max(0, totalPages - 1))}
-          disabled={page >= totalPages - 1 || loading || totalPages === 0}
-          className="flex items-center justify-center w-6 h-6 text-gray-500 hover:text-gray-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-          title="Last page"
-        >
-          <MdLastPage size={16} />
-        </button>
+        {step("Next page", FiChevronRight, page + 1)}
+        {step("Last page", FiChevronsRight, last)}
       </div>
-    </div>
+    </footer>
   );
 };

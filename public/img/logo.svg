@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-19 -3 176 176" width="300" height="300" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <style>
+    @media (prefers-color-scheme: dark) {
+      .rays { stroke: #f7f4ec }
+    }
+    @media (max-width: 48px) {
+      .rays { stroke-width: 6 }
+      .face { stroke-width: 21 }
+      .eyes { stroke-width: 13 }
+      .database { stroke-width: 5.5 }
+      .blush, .brows { display: none }
+    }
+    @media (max-width: 20px) {
+      .rays { stroke-width: 8 }
+      .database { stroke-width: 9 }
+      .face { stroke-width: 32 }
+      .eyes { stroke-width: 23 }
+      .lights { display: none }
+    }
+  </style>
+  <g transform="rotate(-9 65 84)">
+    <path class="rays" d="M6 39-7 32M18 26 12 12M110 31 119 18M118 41 131 37" stroke="#282a2e" stroke-width="3"/>
+    <g class="face" transform="translate(28 0) scale(.205)" fill="white" stroke="black" stroke-width="10">
+      <path d="M70 90Q40 70 30 100Q25 120 70 125M330 110Q370 90 390 120Q400 150 370 150Q350 150 330 130"/>
+      <path d="M80 120Q70 80 100 60Q130 40 160 50Q190 30 220 50Q260 40 290 70Q330 90 320 140Q340 180 310 210Q330 250 280 260Q240 280 200 270Q150 280 110 250Q70 230 80 180Q60 140 80 120Z"/>
+      <path class="brows" d="M100 100Q120 70 150 100M250 110Q280 90 310 120" fill="none"/>
+      <g class="eyes" fill="black" stroke-width="0">
+        <circle cx="130" cy="140" r="7"/>
+        <circle cx="270" cy="150" r="7"/>
+      </g>
+      <path d="M170 180Q190 170 210 180Q230 190 220 185Q200 195 170 180" fill="black"/>
+      <path class="blush" d="M280 190l-10 20m25-15-10 20m25-15-10 20" stroke="#ff8888" stroke-width="3"/>
+    </g>
+    <g class="database" stroke="#282a2e" stroke-width="3">
+      <path d="M10 72q-1 38 1 74c4 24 115 23 116 0l1-74" fill="#a9decb"/>
+      <path d="M11 122c4 23 111 23 116-1M10 97c4 23 114 22 118 0"/>
+      <path d="M10 72c-1-24 114-24 118 0 2 23-114 23-118 0Z" fill="#dcf6ea"/>
+      <path class="lights" d="M29 94v4m0 20v5m0 20v4" stroke-width="5"/>
+    </g>
+  </g>
+</svg>

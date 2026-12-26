@@ -1,166 +1,83 @@
-import { databaseFilename } from "@/devtools/utils/databaseNames";
 import { useDatabases } from "@/devtools/contexts/DatabaseRefreshContext";
-import { databaseService } from "@/devtools/services/databaseService";
+import { useDatabaseRevision } from "@/devtools/hooks/useDatabaseRevision";
 import { useInspectedWindowRequest } from "@/devtools/hooks/useInspectedWindowRequest";
+import {
+  getDatabaseInfo,
+  getTableList,
+} from "@/devtools/services/databaseService";
+import { databaseLabel } from "@/devtools/utils/databaseNames";
+import "../MigrationTab/release-tools.css";
 
-/**
- * AboutTab component
- *
- * @remarks
- * - Shows database metadata
- * - Displays: name, version, table count, row counts, OPFS file info, web-sqlite-js version
- *
- * @returns JSX.Element - About tab layout
- */
 export const AboutTab = () => {
   const { target } = useDatabases();
-
-  // Fetch database version
-  const {
-    data: versionInfo,
-    isLoading: versionLoading,
-    error: versionError,
-  } = useInspectedWindowRequest(
-    () => databaseService.getDbVersion(target),
-    [target?.instanceId],
+  const revision = useDatabaseRevision(target);
+  const info = useInspectedWindowRequest(
+    () => getDatabaseInfo(target),
+    [target?.instanceId, revision],
     null,
+    { enabled: !!target },
   );
-
-  // Fetch table list
-  const { data: tables, isLoading: tablesLoading } = useInspectedWindowRequest(
-    () => databaseService.getTableList(target),
-    [target?.instanceId],
+  const tables = useInspectedWindowRequest(
+    () => getTableList(target),
+    [target?.instanceId, revision],
     [],
+    { enabled: !!target },
   );
-
-  // Calculate total row counts (simplified - would need to query each table)
-  const totalRowEstimate = tables?.length ?? 0;
 
   if (!target) {
-    return (
-      <div className="p-4 text-sm text-gray-500">No database selected.</div>
-    );
+    return null;
   }
-
+  const db = info.data;
   return (
-    <div className="flex flex-col h-full">
-      {/* Content */}
-      <div className="flex-1 p-6 overflow-auto">
-        <div className="max-w-2xl">
-          {/* Database Name */}
-          <div className="mb-6">
-            <h4 className="text-sm font-medium text-gray-500 uppercase tracking-wide mb-2">
-              Database Name
-            </h4>
-            <p className="text-lg font-semibold text-gray-900">
-              {target.name || ".sqlite3"}
-            </p>
-          </div>
-
-          {/* Version Information */}
-          <div className="mb-6">
-            <h4 className="text-sm font-medium text-gray-500 uppercase tracking-wide mb-2">
-              Version
-            </h4>
-            <div className="bg-white border border-gray-200 rounded-md p-4">
-              {versionLoading ? (
-                <p className="text-sm text-gray-500">Loading version...</p>
-              ) : versionError ? (
-                <p className="text-sm text-red-600">{versionError}</p>
-              ) : (
-                <p className="text-lg font-mono text-gray-900">
-                  {versionInfo?.version ?? "0.0.0"}
-                </p>
-              )}
-            </div>
-          </div>
-
-          {/* Statistics */}
-          <div className="mb-6">
-            <h4 className="text-sm font-medium text-gray-500 uppercase tracking-wide mb-2">
-              Statistics
-            </h4>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="bg-white border border-gray-200 rounded-md p-4">
-                <p className="text-xs text-gray-500 mb-1">Table Count</p>
-                <p className="text-2xl font-semibold text-gray-900">
-                  {tablesLoading ? "..." : (tables?.length ?? 0)}
-                </p>
-              </div>
-              <div className="bg-white border border-gray-200 rounded-md p-4">
-                <p className="text-xs text-gray-500 mb-1">Total Tables</p>
-                <p className="text-2xl font-semibold text-gray-900">
-                  {totalRowEstimate}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* Table List */}
-          <div className="mb-6">
-            <h4 className="text-sm font-medium text-gray-500 uppercase tracking-wide mb-2">
-              Tables
-            </h4>
-            <div className="bg-white border border-gray-200 rounded-md p-4">
-              {tablesLoading ? (
-                <p className="text-sm text-gray-500">Loading tables...</p>
-              ) : tables && tables.length > 0 ? (
-                <ul className="space-y-1">
-                  {tables.map((table) => (
-                    <li
-                      key={table}
-                      className="text-sm font-mono text-gray-700 py-1 px-2 hover:bg-gray-50 rounded"
-                    >
-                      {table}
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-sm text-gray-500">No tables found</p>
-              )}
-            </div>
-          </div>
-
-          {/* OPFS Information */}
-          <div className="mb-6">
-            <h4 className="text-sm font-medium text-gray-500 uppercase tracking-wide mb-2">
-              OPFS File Info
-            </h4>
-            <div className="bg-white border border-gray-200 rounded-md p-4">
-              <p className="text-sm text-gray-600">
-                Database is stored in Origin Private File System (OPFS).
-              </p>
-              <p className="text-xs text-gray-500 mt-2">
-                File path: /sqlite/{databaseFilename(target)}
-              </p>
-            </div>
-          </div>
-
-          {/* web-sqlite-js Version */}
-          <div className="mb-6">
-            <h4 className="text-sm font-medium text-gray-500 uppercase tracking-wide mb-2">
-              Library Version
-            </h4>
-            <div className="bg-white border border-gray-200 rounded-md p-4">
-              <p className="text-sm font-mono text-gray-900">
-                web-sqlite-js v2.1.0+
-              </p>
-              <p className="text-xs text-gray-500 mt-1">
-                SQLite {versionInfo?.version ?? "3.x"} (WASM)
-              </p>
-            </div>
-          </div>
-
-          {/* Additional Info */}
-          <div className="p-4 bg-blue-50 border border-blue-200 rounded-md">
-            <p className="text-xs text-blue-800">
-              <strong>Note:</strong> This extension provides debugging tools for
-              web-sqlite-js databases. All database operations are performed in
-              the context of the inspected page.
-            </p>
-          </div>
-        </div>
+    <section className="release-tools">
+      <div className="release-heading">
+        <h2>{databaseLabel(target)}</h2>
+        <button
+          disabled={info.isLoading || tables.isLoading}
+          onClick={() => {
+            void info.reload();
+            void tables.reload();
+          }}
+        >
+          Refresh
+        </button>
       </div>
-    </div>
+      {info.error ? (
+        <p role="alert">{info.error}</p>
+      ) : db ? (
+        <dl className="release-info">
+          <dt>Active version</dt>
+          <dd>
+            {db.version} · {db.mode}
+          </dd>
+          <dt>web-sqlite-js</dt>
+          <dd>{db.libraryVersion}</dd>
+          <dt>SQLite</dt>
+          <dd>{db.sqliteVersion}</dd>
+          <dt>OPFS file</dt>
+          <dd>
+            /{db.filename}/{db.version}
+            {db.mode === "dev" ? ".dev" : ""}.sqlite3
+          </dd>
+        </dl>
+      ) : (
+        <p role="status">Reading database details…</p>
+      )}
+      {tables.error ? (
+        <p role="alert">{tables.error}</p>
+      ) : (
+        <div>
+          <h3>Tables · {tables.data.length}</h3>
+          <ul className="release-tables">
+            {tables.data.map((name) => (
+              <li key={name}>{name}</li>
+            ))}
+          </ul>
+          {!tables.isLoading && !tables.data.length && (
+            <p>No tables in this version.</p>
+          )}
+        </div>
+      )}
+    </section>
   );
 };

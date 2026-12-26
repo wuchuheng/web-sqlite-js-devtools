@@ -1,125 +1,98 @@
-import { databaseLabel } from "@/devtools/utils/databaseNames";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useLogStreaming } from "@/devtools/hooks/useLogStreaming";
-import { useDatabases } from "@/devtools/contexts/DatabaseRefreshContext";
-import { LogList } from "./LogList";
+import { useMemo, useState } from "react";
+import { FiActivity, FiPause, FiPlay, FiTrash2 } from "react-icons/fi";
+import { useNavigate } from "react-router-dom";
+import { clearLogs } from "../../services/inspectionSession";
+import { useDatabases } from "../../contexts/DatabaseRefreshContext";
+import { useLogStreaming, type LogEntry } from "../../hooks/useLogStreaming";
+import { databaseId } from "../../utils/databaseNames";
+import { activity, matches, type Filters } from "./activity";
 import { LogFilter } from "./LogFilter";
+import { LogList } from "./LogList";
+import "./monitor.css";
 
-/**
- * Log view component for /openedDB/:targetId/logs route (F-018: updated to use useLogStreaming)
- *
- * @remarks
- * Displays real-time log entries for a database with filtering by level.
- * Auto-scrolls to bottom when bottom guard is visible.
- *
- * @returns JSX.Element - Log view layout
- */
+const defaults: Filters = {
+  category: "All",
+  source: "",
+  level: "",
+  threshold: 100,
+  search: "",
+};
+
 export const LogView = () => {
   const { target } = useDatabases();
-  const [levelFilter, setLevelFilter] = useState<
-    "all" | "info" | "debug" | "error" | "warn"
-  >("all");
-
-  // Ref for the scroll container
-  const scrollContainerRef = useRef<HTMLDivElement>(null);
-  // Ref for the bottom guard element
-  const bottomGuardRef = useRef<HTMLDivElement>(null);
-  // State to track if bottom guard is visible
-  const [isBottomGuardVisible, setIsBottomGuardVisible] = useState(true);
-
-  const { logs, isLoading } = useLogStreaming(target);
-
-  /**
-   * Handle level filter change
-   */
-  const handleLevelChange = useMemo(
-    () => (level: "all" | "info" | "debug" | "error" | "warn") => {
-      setLevelFilter(level);
-    },
-    [],
-  );
-
-  /**
-   * Intersection Observer to detect when bottom guard is visible
-   */
-  useEffect(() => {
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const entry = entries[0];
-        setIsBottomGuardVisible(entry.isIntersecting);
-      },
-      {
-        root: scrollContainerRef.current,
-        threshold: 0.1,
-      },
-    );
-
-    if (bottomGuardRef.current) {
-      observer.observe(bottomGuardRef.current);
-    }
-
-    return () => {
-      observer.disconnect();
-    };
-  }, []);
-
-  /**
-   * Auto-scroll to bottom when new logs arrive and bottom guard is visible
-   */
-  useEffect(() => {
-    if (isBottomGuardVisible && scrollContainerRef.current) {
-      scrollContainerRef.current.scrollTop =
-        scrollContainerRef.current.scrollHeight;
-    }
-  }, [logs, isBottomGuardVisible]);
+  const navigate = useNavigate();
+  const { logs } = useLogStreaming(target);
+  const [paused, setPaused] = useState<LogEntry[]>();
+  const [filters, setFilters] = useState(defaults);
+  const entries = paused ?? logs;
+  const rows = useMemo(() => entries.map(activity).reverse(), [entries]);
+  const visible = rows.filter((row) => matches(row, filters));
 
   if (!target) {
-    return (
-      <div className="p-4 text-sm text-gray-500">No database specified.</div>
-    );
+    return null;
   }
-
   return (
-    <div className="flex flex-col h-full">
-      {/* Header */}
-      <div className="px-4 py-3 border-b border-gray-200">
-        <div className="flex items-center gap-2">
-          <h2 className="text-lg font-semibold text-gray-700">Logs</h2>
-          <span className="text-gray-400">/</span>
-          <span className="text-blue-600">{databaseLabel(target)}</span>
-          {!isLoading && (
-            <span className="ml-auto flex items-center gap-1 text-xs text-green-600">
-              <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-green-500" />
-              </span>
-              Live
-            </span>
+    <section className="sql-monitor" aria-label="SQL monitor">
+      <div className="monitor-bar">
+        <strong data-live={!paused}>
+          <i />
+          {paused ? "Paused" : "Live"}
+        </strong>
+        <span>
+          {visible.length} of {rows.length} events
+        </span>
+        <button
+          type="button"
+          onClick={() => setPaused(paused ? undefined : logs)}
+        >
+          {paused ? <FiPlay /> : <FiPause />}
+          {paused ? "Resume" : "Pause"}
+        </button>
+        <button
+          type="button"
+          disabled={!rows.length}
+          onClick={() => {
+            clearLogs(target);
+            if (paused) {
+              setPaused([]);
+            }
+          }}
+        >
+          <FiTrash2 />
+          Clear
+        </button>
+      </div>
+      <LogFilter
+        filters={filters}
+        update={(patch) => setFilters({ ...filters, ...patch })}
+      />
+      {visible.length ? (
+        <LogList
+          rows={visible}
+          threshold={filters.threshold}
+          send={(sql) =>
+            navigate("/openedDB/" + databaseId(target) + "/query", {
+              state: { sql },
+            })
+          }
+        />
+      ) : (
+        <div className="monitor-empty">
+          <FiActivity size={22} />
+          {rows.length ? (
+            <>
+              No matching events.
+              <button type="button" onClick={() => setFilters(defaults)}>
+                Reset filters
+              </button>
+            </>
+          ) : paused ? (
+            "Resume to see new statements."
+          ) : (
+            "Run SQL in the app or console to see activity here."
           )}
         </div>
-      </div>
-
-      {/* Filter */}
-      <LogFilter
-        levelFilter={levelFilter}
-        onLevelChange={handleLevelChange}
-        entryCount={logs.length}
-        filteredCount={
-          levelFilter === "all"
-            ? logs.length
-            : logs.filter((entry) => entry.level === levelFilter).length
-        }
-      />
-
-      {/* Log list with scroll container */}
-      <div
-        ref={scrollContainerRef}
-        className="font-mono text-xs overflow-auto flex-1"
-      >
-        <LogList entries={logs} levelFilter={levelFilter} />
-        {/* Bottom guard for auto-scroll detection */}
-        <div ref={bottomGuardRef} className="h-1" />
-      </div>
-    </div>
+      )}
+    </section>
   );
 };

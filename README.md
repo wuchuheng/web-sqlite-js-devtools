@@ -1,275 +1,55 @@
-<h1 align="center"> Lazy chrome Extension template</h1>
-<p align="center">
-  <a href="https://github.com/wuchuheng/lazy-extension-template/stargazers">
-    <img src="https://img.shields.io/github/stars/wuchuheng/lazy-extension-template?style=flat&logo=github" alt="GitHub stars">
-  </a>
-  <a href="https://github.com/wuchuheng/lazy-extension-template/issues">
-    <img src="https://img.shields.io/github/issues/wuchuheng/lazy-extension-template?style=flat" alt="GitHub issues">
-  </a>
-  <a href="https://github.com/wuchuheng/lazy-extension-template/blob/master/LICENSE">
-    <img src="https://img.shields.io/badge/license-MIT-green?style=flat" alt="License: MIT">
-  </a>
-  <a href="https://github.com/wuchuheng/lazy-extension-template/pulls">
-    <img src="https://img.shields.io/github/issues-pr/wuchuheng/lazy-extension-template?style=flat" alt="Pull Requests">
-  </a>
-  <a href="https://github.com/wuchuheng/lazy-extension-template/commits/master">
-    <img src="https://img.shields.io/github/last-commit/wuchuheng/lazy-extension-template?style=flat" alt="Last commit">
-  </a>
-</p>
+# Web SQLite DevTools · 2.0 Beta
 
-lazy Extension gives you automatic hot-reload while you build the content script, popup page, and options page, and lets you write the UI in React, TypeScript, and Tailwind CSS.
+Inspect the SQLite connections already open in a web page. Browse tables and schema, run SQL, follow live activity and test development releases in a Chrome DevTools panel.
 
-## Contents
+![The SQLite panel with a database tree and rows in the users table](screenshots/beta-tables.png)
 
-- [Quick start](#quick-start)
-- [Live dev workflow](#live-dev-workflow)
-- [Add a new content script](#add-a-new-content-script)
-- [Anchor lifecycle and examples](#anchor-lifecycle-and-examples)
-- [Centralized Messaging System](#centralized-messaging-system)
-- [Build UIs with React and Tailwind](#build-uis-with-react-and-tailwind)
-- [Project layout](#project-layout)
-- [Commands](#commands)
+## Load the extension
 
-## Quick start
+Use Node.js 22.20 or newer and npm. The tests use Node's built-in SQLite module.
 
-1. Install dependencies:
-
-```bash
-npm install
+```sh
+npm ci
+npm run typecheck
+npm run lint
+npm test
+npm run zip
 ```
 
-2. Start the dev server with hot reload:
+Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select `build/`. Alternatively, unzip `dist/web-sqlite-devtools-2.0.0-beta.0.zip` and load the extracted directory. Disable older copies of the extension during testing. Reload pages that were open before installation.
 
-```bash
-npm run dev
-```
+## Try it on the Playground
 
-Vite/CRXJS prints a folder path (for example `.output/chrome-mv3`). Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and pick that folder. Edits to popup, options, and content scripts refresh automatically.
+1. On the [Web SQLite homepage](https://web-sqlite-js.wuchuheng.com/#playground), choose **Try it live**. Open Chrome DevTools and choose **SQLite**. Select `local-demo` if prompted.
+2. Open **Tables** and choose **users**. Select **Schema** for columns or **DDL** for the definition. In a narrow panel, use the two pickers at the top to change the database or object.
+3. Open **Query**. Enter `SELECT id, username, email FROM users ORDER BY id`. Run with Ctrl+Enter or ⌘+Enter. Select part of a script to run just that SQL. Use **Copy**, **CSV** or **JSON** on a result.
+4. Open **Log**. Filter by SQL, slow queries, errors, transactions, source or level. **Open in editor** selects the statement without running it. Review parameters before executing it.
+5. Switch the homepage to **Replay demo**. The closed instance disappears. Select its replacement explicitly before running more SQL. The editor preserves the draft while the panel and document stay open.
 
-3. Build for release:
+The console runs on the application's connection. **Writes change application data.** The local history keeps up to 50 successful queries per database filename in extension storage. Sites using the same filename can share history. Clear it before sharing a profile. Logs may also include parameter values.
 
-```bash
-npm run build
-```
+## Which library version does the page need?
 
-4. Optional checks:
+| Feature                                                         | 2.3.1 Playground       | 2.4.0 beta             |
+| --------------------------------------------------------------- | ---------------------- | ---------------------- |
+| Discover open databases and watch connections close             | Yes                    | Yes                    |
+| Inspect tables, views, indexes and triggers                     | Yes                    | Yes                    |
+| Run SQL, export results and follow logs                         | Yes                    | Yes                    |
+| Refresh data after app writes                                   | Manual                 | Automatic after commit |
+| Duplicate column names, empty result headers and write metadata | Limited by object rows | Preserved              |
+| Version history, development releases and isolated seed preview | Unavailable            | Available              |
 
-```bash
-npm run lint         # ESLint + Prettier + type-check
-```
+To try all features, use the [library beta](https://github.com/wuchuheng/web-sqlite-js/blob/main/specs/DEVTOOLS_BETA.md) in a cross-origin isolated test app. The inspected page provides its own library. Installing the extension does not update the app.
 
-## Live dev workflow
+![The beta SQL console displays a large integer, binary data, NULL and duplicate column names](screenshots/beta-console.png)
 
-- One Vite/CRXJS dev server with hot reload for popup, options, and content scripts.
-- React + TypeScript + Tailwind ready to build any extension UI.
-- Shadow DOM mounting keeps content script styles isolated from the host page.
-- CLI generator scaffolds new content scripts and updates the manifest for you.
-- Production build targets Manifest V3 for Chrome.
+## Version testing
 
-## Add a new content script
+- **About** reports the active database version, library, SQLite runtime and file path when the library provides them.
+- **Seed** runs against an in-memory backup. The preview is discarded, including explicit commits. Allow enough memory for the copy.
+- **Migration** creates a persistent development copy and switches the app to it. Review the version and SQL before confirming. Rollback permanently removes newer development copies. Return to the latest formal release before shipping a new migration.
+- **OPFS** inspects the top document's origin. Preview text and images or download individual files. A downloaded file from an active database is not a consistent backup. Avoid removing active database files.
 
-1. Generate a script (fails safely if the folder already exists):
+## Implementation notes
 
-```bash
-npm run gen:content-script <name>
-# example: npm run gen:content-script my-page
-```
-
-2. The command creates `src/contents/my-page/index.tsx` and `style.css`, ensures `HelloInCSUI` exists, and registers the entry in `src/manifest.ts`.
-3. Start `npm run dev`, reload the unpacked extension, and replace the generated hello widget with your UI.
-
-## Anchor lifecycle and examples
-
-Content scripts rely on anchors (DOM nodes) to decide where to mount. The helper handles shadow host creation, style injection, and React mounting for both overlay and inline cases.
-
-### Anchor lifecycle (Mermaid)
-
-```mermaid
-flowchart TD
-  CS[Content Script] --> A[anchor -> elements]
-  A --> D[diff anchors]
-  D --> H[create host + shadow root]
-  H --> S[apply styles]
-  S --> C[create container]
-  C --> R[render React]
-  CS -.observe DOM .-> O[MutationObserver + debounce]
-  O --> A
-```
-
-### Overlay vs Inline (Mermaid)
-
-Overlay:
-
-```mermaid
-flowchart LR
-  B[document.body] -->|append| H[Shadow host]
-  H --> C[React container]
-  C --> UI[Overlay UI]
-```
-
-Inline:
-
-```mermaid
-flowchart LR
-  T[Target element] -->|afterend / beforebegin| H[Shadow host]
-  H --> C[React container]
-  C --> UI[Inline UI]
-```
-
-### Anchor examples
-
-Overlay (body):
-
-```tsx
-import HelloInCSUI from "@/components/HelloInCSUI";
-import styles from "./style.css?inline";
-import { mountAnchoredUI } from "../utils/anchor-mounter";
-
-void mountAnchoredUI({
-  anchor: async () => [document.body],
-  mountType: { type: "overlay" },
-  component: () => <HelloInCSUI name="hello-world" />,
-  style: styles,
-  hostId: "extension-content-root",
-});
-```
-
-Inline (next to specific elements):
-
-```tsx
-void mountAnchoredUI({
-  anchor: async () => document.querySelectorAll(".product-card"),
-  mountType: { type: "inline", position: "afterend" },
-  component: () => <HelloInCSUI name="inline-demo" />,
-  style: styles,
-  hostId: "extension-inline-root",
-});
-```
-
-Inline (first child inside target):
-
-```tsx
-void mountAnchoredUI({
-  anchor: async () => document.querySelectorAll("#pricing"),
-  mountType: { type: "inline", position: "afterbegin" },
-  component: () => <HelloInCSUI name="inline-inside" />,
-  style: styles,
-});
-```
-
-- The helper debounces DOM mutations (500ms default) and only mounts new anchors to avoid loops when injecting inline.
-
-## Centralized Messaging System
-
-lazy Extension includes a type-safe, centralized messaging system that simplifies communication between different parts of the extension (content scripts, popup, options, background, etc.).
-
-### Messaging Mechanism (Mermaid)
-
-The background script acts as a central router, ensuring that communication between different contexts (e.g., Content Script to Popup) is handled reliably and type-safely.
-
-```mermaid
-sequenceDiagram
-    participant S as Sender (Popup/CS/etc)
-    participant R as Router (Background)
-    participant T as Target (CS/Popup/etc)
-
-    Note over T: Handler Registration (.on)
-    T->>R: register(channel)
-    R-->>R: Add to handledChannels
-
-    Note over S: Message Exchange (.send)
-    S->>R: request(channel, payload)
-
-    alt Target is Background
-        R-->>R: Execute local handler
-        R->>S: response(payload)
-    else Target is External (T)
-        R->>T: Forward request
-        T-->>T: Execute handler
-        T->>R: return response
-        R->>S: Forward response
-    else No Handler
-        R->>S: error("No handler registered")
-    else Channel Canceled
-        R->>S: error("Channel explicitly canceled")
-    end
-```
-
-### How to use it
-
-1. **Initialize the router** in your background script (`src/background/index.ts`):
-
-```typescript
-import { initRouter } from "@/messaging/core";
-
-// Must be called once in the background context
-initRouter({ debug: true });
-```
-
-2. **Define a channel** in `src/messaging/channels.ts`:
-
-```typescript
-import { defineChannel } from "./core";
-
-// Define <RequestType, ResponseType>
-// Recommendation: use 'sourceToTarget' naming convention
-export const myDataChannel = defineChannel<{ id: string }, { status: string }>(
-  "myDataChannel",
-);
-```
-
-3. **Register a handler** in the receiving context (e.g., Popup or Background):
-
-```typescript
-import { myDataChannel } from "@/messaging/channels";
-
-// Returns a cancel function to unregister
-const cancel = myDataChannel.on(async (req) => {
-  console.log("Received request:", req.id);
-  return { status: "success" };
-});
-```
-
-4. **Send a message** from any context:
-
-```typescript
-import { myDataChannel } from "@/messaging/channels";
-
-try {
-  const response = await myDataChannel.send({ id: "123" });
-  console.log("Response status:", response.status);
-} catch (err) {
-  // Descriptive errors for: no handler, channel canceled, or handler error
-  console.error(err);
-}
-```
-
-### Key Features
-
-- **Strong Type Safety**: Full TypeScript support for request and response payloads, eliminating `any`.
-- **Centralized Routing**: All cross-context communication routes through the background service.
-- **Environment Aware**: Automatically detects if it's running in the background or an external context.
-- **Fail-Fast & Descriptive**: Immediate feedback if a handler is missing or if a channel has been canceled.
-- **Minimal Cognitive Load**: Simple `.send()` and `.on()` pattern shared across all extension contexts.
-
-## Build UIs with React and Tailwind
-
-- Content scripts inline Tailwind by importing `style.css?inline`, keeping styles inside the Shadow DOM host.
-- Use `mountAnchoredUI` to mount your component as an overlay on `document.body` or inline next to a specific element (see examples above).
-- Keep a stable `anchor` selector/callback so rerenders only happen when anchors change.
-- Share components across popup, options, and content scripts; they all use the same React/TypeScript/Tailwind toolchain.
-
-## Project layout
-
-- `src/manifest.ts` — typed Manifest V3 definition.
-- `src/popup`, `src/options` — React/Tailwind UIs for popup and options.
-- `src/contents/index.tsx` — example content script that mounts into the page.
-- `src/utils/anchor-mounter.tsx` — helper that finds anchors, creates a Shadow DOM host, injects styles, and mounts React via `createRoot`.
-- `src/components/HelloInCSUI.tsx` — starter content script component reused by the generator.
-
-## Commands
-
-- `npm run dev` — start Vite/CRXJS dev server with hot reload.
-- `npm run build` — production build for Chrome (Manifest V3).
-- `npm run lint` — ESLint + Prettier + type-check.
-- `npm run fmt` / `npm run format:check` — format or check formatting.
+See the [discovery charter](agent-docs/01-discovery/04-database-discovery-charter.md) and [beta design and acceptance checks](agent-docs/01-discovery/05-devtools-beta.md). The unpacked extension requests access to pages so it can read page-owned connections in each frame. Use it in a development profile on trusted applications.

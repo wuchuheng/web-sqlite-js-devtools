@@ -137,6 +137,7 @@ export interface DBInterface {
   onLog(callback: (log: LogEntry) => void): () => void;
 
   /** Dev tooling APIs for release testing. */
+  onChange?(callback: () => void): () => void;
   devTool: DevTool;
 }
 
@@ -144,16 +145,43 @@ export type transactionCallback<T> = (
   db: Pick<DBInterface, "exec" | "query">,
 ) => Promise<T>;
 
+export type ConsoleResult = {
+  columns: string[];
+  rows: SqlValue[][];
+  changes?: number | bigint;
+  lastInsertRowid?: number | bigint;
+  duration: number;
+  truncated?: boolean;
+};
+
+export type DatabaseInfo = {
+  filename: string;
+  version: string;
+  mode: "release" | "dev";
+  sqliteVersion: string;
+  libraryVersion: string;
+};
+
+export type ReleaseInfo = Pick<DatabaseInfo, "version" | "mode"> & {
+  migrationSQL: string;
+  seedSQL: string | null;
+};
+
 export type DevTool = {
+  execute?(sql: string, params?: SQLParams): Promise<ConsoleResult>;
+  getInfo?(): Promise<DatabaseInfo>;
+  getReleases?(): Promise<ReleaseInfo[]>;
+  previewSeed?(seedSQL: string): Promise<void>;
   /**
    * Create a new dev version using migration and seed SQL.
    */
-  release(input: ReleaseConfig): Promise<void>;
+  release(input: ReleaseConfig, expectedVersion?: string): Promise<void>;
 
   /**
    * Roll back to a target version and remove dev versions above it.
+   * Supply expectedVersion to guard against an intervening release.
    */
-  rollback(version: string): Promise<void>;
+  rollback(version: string, expectedVersion?: string): Promise<void>;
 };
 
 /**

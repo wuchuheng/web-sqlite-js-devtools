@@ -1,0 +1,314 @@
+.sql-console {
+  --sql-string: #a84127;
+  --sql-number: #4d5489;
+  display: flex;
+  flex-direction: column;
+  min-height: 228px;
+  height: 100%;
+  text-align: left;
+  font-size: 12px;
+  color: var(--ink);
+  background: var(--surface);
+}
+
+.sql-console :is(code, pre, kbd, table, .cm-scroller) {
+  font-family: var(--mono);
+}
+.sql-tools,
+.sql-actions,
+.sql-btn,
+.sql-pages {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sql-tools {
+  flex-wrap: wrap;
+  min-height: 40px;
+  padding: 6px 12px;
+  background: var(--soft);
+  border-bottom: 1px solid var(--line);
+}
+.sql-tools kbd,
+.sql-tools [role="status"],
+.sql-note,
+.sql-placeholder,
+.sql-pages {
+  color: var(--muted);
+  font-size: 11px;
+}
+.sql-tools kbd {
+  padding: 0 4px;
+}
+.sql-actions {
+  margin-left: auto;
+  gap: 2px;
+}
+.sql-console .sql-btn {
+  border-radius: 5px;
+  background: transparent;
+  white-space: nowrap;
+  min-height: 26px;
+  padding: 3px 7px;
+  border: 1px solid transparent;
+  color: var(--ink);
+  cursor: pointer;
+  font-weight: 500;
+}
+.sql-console .sql-btn svg {
+  font-size: 13px;
+}
+.sql-console .sql-btn:hover:enabled,
+.sql-console .sql-btn[aria-expanded="true"] {
+  background: var(--tint);
+  color: var(--brand);
+  border-color: var(--line);
+}
+.sql-console .sql-run {
+  color: var(--surface);
+  background: var(--brand);
+  padding-inline: 12px;
+  font-weight: 600;
+}
+.sql-console .sql-run:hover:enabled {
+  color: var(--surface);
+  background: var(--brand);
+  filter: brightness(1.12);
+}
+.sql-console button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.sql-main,
+.sql-workspace,
+.sql-results {
+  display: flex;
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
+}
+.sql-main,
+.sql-results {
+  flex-direction: column;
+}
+.sql-workspace {
+  position: relative;
+}
+.sql-main {
+  overflow: auto;
+}
+.sql-editor {
+  flex: none;
+  height: clamp(100px, 30vh, 230px);
+  min-height: 64px;
+  max-height: 72%;
+  resize: vertical;
+  overflow: hidden;
+  border-bottom: 1px solid var(--line);
+}
+.sql-editor .cm-editor {
+  height: 100%;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+}
+.sql-editor .cm-editor.cm-focused {
+  outline: none;
+}
+.sql-editor .cm-scroller {
+  line-height: 1.6;
+  overflow: auto;
+}
+.sql-editor .cm-content {
+  padding: 9px 8px;
+  caret-color: var(--ink);
+}
+.sql-editor .cm-gutters {
+  padding: 0 4px;
+  background: var(--soft);
+  color: var(--muted);
+  border-right-color: var(--line);
+}
+.sql-editor .cm-content ::selection {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--brand) 28%, var(--surface));
+}
+.sql-editor .cm-tooltip {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+  color: var(--ink);
+  box-shadow: 0 3px 12px #0002;
+}
+.sql-editor .cm-tooltip-autocomplete > ul > li[aria-selected] {
+  color: var(--brand);
+  background: var(--tint);
+}
+.sql-placeholder {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  padding: 20px;
+  font-size: 13px;
+}
+.sql-results {
+  min-height: 104px;
+}
+.sql-results .sql-tools {
+  min-height: 36px;
+  padding-block: 4px;
+}
+.sql-results .sql-tools strong {
+  margin-right: 4px;
+}
+.sql-grid {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.sql-grid table {
+  width: 100%;
+  text-align: left;
+  font-size: 12px;
+  border-spacing: 0;
+  border-collapse: separate;
+  line-height: 1.45;
+}
+.sql-grid :is(td, th) {
+  padding: 5px 12px;
+  min-width: 72px;
+  max-width: 44ch;
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.sql-grid thead th {
+  position: sticky;
+  top: 0;
+  background: var(--paper);
+  font-weight: 600;
+}
+.sql-grid tr > :first-child {
+  text-align: right;
+  color: var(--muted);
+  min-width: 36px;
+  width: 1%;
+}
+.sql-grid tbody th {
+  font-weight: 400;
+}
+.sql-grid tbody tr:hover {
+  background: var(--soft);
+}
+.sql-grid :is(td[data-kind="number"], td[data-kind="bigint"]) {
+  text-align: right;
+  color: var(--sql-number);
+}
+.sql-grid td[data-kind="null"] {
+  font-style: italic;
+  color: var(--muted);
+}
+.sql-grid td[data-kind="object"] {
+  color: var(--brand);
+}
+.sql-pages {
+  justify-content: flex-end;
+  padding: 3px 10px;
+  border-top: 1px solid var(--line);
+}
+.sql-note {
+  margin: 0;
+  padding: 8px 12px;
+}
+.sql-failure {
+  padding: 14px;
+  color: var(--danger);
+}
+.sql-failure pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding-block: 6px;
+}
+.sql-history {
+  width: clamp(185px, 30%, 300px);
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border-left: 1px solid var(--line);
+}
+.sql-history input {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 4px 7px;
+  flex: 1;
+  min-width: 0;
+}
+.sql-history ol {
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+}
+.sql-history p {
+  color: var(--muted);
+  padding: 16px 12px;
+}
+.sql-history li {
+  display: flex;
+  align-items: center;
+  padding: 4px;
+  border-bottom: 1px solid var(--line);
+}
+.sql-history li:hover {
+  background: var(--soft);
+}
+.sql-history-row {
+  min-width: 0;
+  flex: 1;
+  text-align: left;
+  cursor: pointer;
+  padding: 6px;
+  border-radius: 4px;
+}
+.sql-history-row[aria-current="true"] {
+  background: var(--tint);
+}
+.sql-history-row code {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  display: block;
+  overflow: hidden;
+}
+.sql-history-row small {
+  font-size: 11px;
+  color: var(--muted);
+}
+@container (max-width: 560px) {
+  .sql-tools {
+    padding-inline: 7px;
+    gap: 4px;
+  }
+  .sql-tools kbd {
+    display: none;
+  }
+  .sql-console .sql-btn {
+    padding-inline: 5px;
+  }
+  .sql-history {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 4;
+    width: min(90%, 280px);
+    box-shadow: -4px 0 12px #0001;
+  }
+}
+.devtools-panel[data-theme="dark"] .sql-console {
+  --sql-string: #f1ad97;
+  --sql-number: #b2befc;
+}

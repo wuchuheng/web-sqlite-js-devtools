@@ -8,18 +8,6 @@ import { TextPreview } from "./TextPreview";
 import { ImagePreview } from "./ImagePreview";
 import { UnsupportedPreview } from "./UnsupportedPreview";
 
-// Type alias for file content data returned from service layer (for documentation)
-type _FileContentData = {
-  type: "text" | "image" | "binary";
-  content: string | Blob;
-  metadata: {
-    size: number;
-    lastModified: Date;
-    mimeType: string;
-    warning?: string;
-  };
-};
-
 /**
  * FilePreview component props
  */
@@ -111,7 +99,7 @@ export const FilePreview = ({ file }: FilePreviewProps): JSX.Element => {
           <PreviewHeader fileName={file.name} fileSize={file.sizeFormatted} />
           <TextPreview
             file={file}
-            content={data.content as string}
+            content={data.content}
             metadata={data.metadata}
           />
         </>
@@ -124,7 +112,7 @@ export const FilePreview = ({ file }: FilePreviewProps): JSX.Element => {
           <PreviewHeader fileName={file.name} fileSize={file.sizeFormatted} />
           <ImagePreview
             file={file}
-            content={data.content as Blob}
+            content={data.content}
             metadata={data.metadata}
           />
         </>

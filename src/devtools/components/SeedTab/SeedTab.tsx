@@ -1,172 +1,103 @@
 import { useState } from "react";
 import { useDatabases } from "@/devtools/contexts/DatabaseRefreshContext";
-import { databaseService } from "@/devtools/services/databaseService";
+import { useDatabaseRevision } from "@/devtools/hooks/useDatabaseRevision";
 import { useInspectedWindowRequest } from "@/devtools/hooks/useInspectedWindowRequest";
+import {
+  getDatabaseInfo,
+  previewSeed,
+} from "@/devtools/services/databaseService";
+import { databaseLabel } from "@/devtools/utils/databaseNames";
+import "../MigrationTab/release-tools.css";
 
-/**
- * SeedTab component
- *
- * @remarks
- * - Seed SQL editor (placeholder for CodeMirror)
- * - Version input (for dev releases)
- * - Test seed button
- * - Auto-rollback after test
- * - Shows seed results
- *
- * @returns JSX.Element - Seed tab layout
- */
 export const SeedTab = () => {
   const { target } = useDatabases();
-
-  const [version, setVersion] = useState("1.0.0-dev");
-  const [seedSQL, setSeedSQL] = useState("-- Seed SQL here\nINSERT INTO ...");
-  const [isTesting, setIsTesting] = useState(false);
-  const [result, setResult] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  // Fetch current database version
-  const {
-    data: versionInfo,
-    isLoading: versionLoading,
-    reload: reloadVersion,
-  } = useInspectedWindowRequest(
-    () => databaseService.getDbVersion(target),
-    [target?.instanceId],
+  const [sql, setSql] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ error?: string; revision: number }>();
+  const revision = useDatabaseRevision(target);
+  const info = useInspectedWindowRequest(
+    () => getDatabaseInfo(target),
+    [target?.instanceId, revision],
     null,
+    { enabled: !!target },
   );
 
-  const handleTestSeed = async () => {
-    if (!target) {
+  if (!target) {
+    return null;
+  }
+  const ready =
+    !!info.data && !info.error && !info.isLoading && !busy && !!sql.trim();
+  const run = async () => {
+    if (!ready) {
       return;
     }
-
-    setIsTesting(true);
-    setError(null);
-    setResult(null);
-
-    try {
-      const response = await databaseService.devRelease(
-        target,
-        version,
-        undefined, // No migration SQL for seed tab
-        seedSQL,
-      );
-
-      if (response.stale) {
-        return;
-      }
-      if (response.success && response.data) {
-        setResult(`Seed tested in dev version: ${response.data.devVersion}`);
-
-        // Auto-rollback after test (as per requirement)
-        setTimeout(async () => {
-          const rollbackResponse = await databaseService.devRollback(
-            target,
-            version,
-          );
-          if (rollbackResponse.success) {
-            setResult((prev) => `${prev}\nAuto-rollback completed.`);
-          }
-        }, 2000);
-      } else {
-        setError(response.error ?? "Failed to create dev version for testing");
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setIsTesting(false);
+    setBusy(true);
+    setResult(undefined);
+    const response = await previewSeed(target, sql);
+    setBusy(false);
+    if (!response.stale) {
+      setResult({
+        revision,
+        error: response.success
+          ? undefined
+          : response.error || "Seed preview failed.",
+      });
     }
   };
 
-  if (!target) {
-    return (
-      <div className="p-4 text-sm text-secondary-500">
-        No database selected.
-      </div>
-    );
-  }
-
   return (
-    <div className="flex flex-col h-full">
-      <div className="flex-1 flex flex-col p-4 overflow-auto">
-        {/* Current Version Info */}
-        <div className="mb-4">
-          <label className="block text-sm font-medium text-secondary-700 mb-1">
-            Current Version
-          </label>
-          <div className="flex items-center gap-2">
-            <span className="px-3 py-1 bg-secondary-100 text-secondary-700 text-sm rounded">
-              {versionLoading
-                ? "Loading..."
-                : (versionInfo?.version ?? "0.0.0")}
-            </span>
-            <button
-              onClick={reloadVersion}
-              className="text-primary-600 hover:text-primary-700 text-xs"
-              type="button"
-            >
-              Refresh
-            </button>
-          </div>
-        </div>
-
-        {/* Version Input */}
-        <div className="mb-4">
-          <label className="block text-sm font-medium text-secondary-700 mb-1">
-            Dev Version
-          </label>
-          <input
-            type="text"
-            value={version}
-            onChange={(e) => setVersion(e.target.value)}
-            placeholder="1.0.0-dev"
-            className="w-full px-3 py-2 border border-secondary-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary-500 text-sm"
-          />
-          <p className="text-xs text-secondary-500 mt-1">
-            Use a dev version suffix (e.g., 1.0.0-dev) for testing
-          </p>
-        </div>
-
-        {/* Seed SQL Editor */}
-        <div className="mb-4 flex-1 flex flex-col">
-          <label className="block text-sm font-medium text-secondary-700 mb-1">
-            Seed SQL
-          </label>
-          <textarea
-            value={seedSQL}
-            onChange={(e) => setSeedSQL(e.target.value)}
-            className="flex-1 w-full p-3 font-mono text-sm border border-secondary-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary-500 resize-none"
-            placeholder="-- Enter seed SQL here (INSERT statements)..."
-          />
-        </div>
-
-        {/* Action Buttons */}
-        <div className="flex items-center gap-2">
-          <button
-            onClick={handleTestSeed}
-            disabled={isTesting}
-            className="px-4 py-2 bg-success-600 text-white text-sm font-medium rounded-md hover:bg-success-700 disabled:bg-secondary-400 disabled:cursor-not-allowed"
-            type="button"
-          >
-            {isTesting ? "Testing..." : "Test Seed"}
-          </button>
-        </div>
-
-        {/* Result/Error Messages */}
-        {result && (
-          <div className="mt-4 p-3 bg-success-50 border border-success-200 rounded-md">
-            <p className="text-sm text-success-600 whitespace-pre-line">
-              {result}
-            </p>
-          </div>
-        )}
-
-        {error && (
-          <div className="mt-4 p-3 bg-error-50 border border-error-200 rounded-md">
-            <p className="text-sm text-error-600">{error}</p>
-          </div>
+    <section className="release-tools">
+      <div className="release-heading">
+        <h2>Preview seed data</h2>
+        {info.data && !info.error && (
+          <span>
+            {databaseLabel(target)} · {info.data.version} · {info.data.mode}
+          </span>
         )}
       </div>
-    </div>
+      <p>
+        Test SQL on a temporary in-memory copy of the active database. The copy
+        is discarded after each run. The app keeps its data and active version.
+      </p>
+      {info.error && (
+        <div className="release-actions">
+          <p role="alert">{info.error}</p>
+          <button onClick={info.reload}>Retry</button>
+        </div>
+      )}
+      <label>
+        Seed SQL
+        <textarea
+          spellCheck={false}
+          placeholder="INSERT INTO notes (body) VALUES ('Example');"
+          rows={9}
+          disabled={busy}
+          value={sql}
+          onChange={(event) => {
+            setSql(event.target.value);
+            setResult(undefined);
+          }}
+        />
+      </label>
+      <p>
+        External databases, VACUUM INTO and PRAGMA statements are blocked during
+        preview.
+      </p>
+      <div className="release-actions">
+        <button className="release-primary" disabled={!ready} onClick={run}>
+          {busy ? "Running…" : "Preview seed"}
+        </button>
+        {result
+          && (result.error ? (
+            <p role="alert">{result.error}</p>
+          ) : (
+            <p role="status">
+              Preview succeeded. The temporary copy was discarded.
+              {result.revision !== revision
+                && " The database has changed since this run."}
+            </p>
+          ))}
+      </div>
+    </section>
   );
 };

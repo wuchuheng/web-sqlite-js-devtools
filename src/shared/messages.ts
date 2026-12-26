@@ -22,7 +22,9 @@ export type PageSnapshot = {
   error?: string;
   databases: Instance[];
 };
-export type PageMessage = PageSnapshot | PageLog;
+export type PageChange = Instance & { type: "changed" };
+export type ChangeMessage = PageChange & DatabaseTarget;
+export type PageMessage = PageSnapshot | PageLog | PageChange;
 
 export type DocumentState = Pick<DatabaseTarget, "frameId" | "documentId">
   & Pick<PageSnapshot, "status" | "error">;
@@ -45,6 +47,7 @@ export function subscribeToTab(
   tabId: number,
   onState: (state: TabState) => void,
   onLog?: (log: LogEntryMessage) => void,
+  onChange?: (message: ChangeMessage) => void,
 ): () => void {
   let port: chrome.runtime.Port | undefined;
 
@@ -54,16 +57,22 @@ export function subscribeToTab(
     }
     const next = chrome.runtime.connect({ name: PANEL_PORT + tabId });
     port = next;
-    next.onMessage.addListener((message: TabState | LogEntryMessage) => {
-      if (port !== next || message.tabId !== tabId) {
-        return;
-      }
-      if ("type" in message) {
-        onLog?.(message);
-      } else {
-        onState(message);
-      }
-    });
+    next.onMessage.addListener(
+      (message: TabState | LogEntryMessage | ChangeMessage) => {
+        if (port !== next || message.tabId !== tabId) {
+          return;
+        }
+        if ("type" in message) {
+          if (message.type === "changed") {
+            onChange?.(message);
+          } else {
+            onLog?.(message);
+          }
+        } else {
+          onState(message);
+        }
+      },
+    );
     next.onDisconnect.addListener(() => {
       if (port === next) {
         port = undefined;

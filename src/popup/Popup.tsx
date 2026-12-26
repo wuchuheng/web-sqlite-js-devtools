@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { subscribeToTab, type TabState } from "../shared/messages";
+import { databaseId, databaseLabel } from "../devtools/utils/databaseNames";
 import "./Popup.css";
 
 export const Popup = () => {
@@ -37,9 +38,26 @@ export const Popup = () => {
       className="popup-container"
       data-status={!state ? "loading" : count ? "active" : "inactive"}
     >
+      <header>
+        <img width="22" height="22" src="/img/logo.svg" alt="" />
+        <strong>Web SQLite</strong>
+        <small>2.0 Beta</small>
+      </header>
       <div className="popup-status" role="status" aria-live="polite">
         {state ? statusText[state.status] : "Checking status..."}
       </div>
+      {!!count && (
+        <ul>
+          {state?.databases.map((db) => (
+            <li key={databaseId(db)} title={databaseLabel(db)}>
+              {databaseLabel(db)}
+            </li>
+          ))}
+        </ul>
+      )}
+      <footer>
+        Open Chrome DevTools and select <strong>SQLite</strong>.
+      </footer>
     </main>
   );
 };

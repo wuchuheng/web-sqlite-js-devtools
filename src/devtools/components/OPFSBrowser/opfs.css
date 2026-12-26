@@ -1,0 +1,80 @@
+.opfs-browser {
+  container-type: inline-size;
+  background: var(--surface);
+  color: var(--ink);
+  --color-white: var(--surface);
+  --color-slate-50: var(--paper);
+  --color-slate-100: var(--soft);
+  --color-slate-200: var(--line);
+  --color-slate-300: var(--line);
+  --color-slate-500: var(--muted);
+  --color-slate-600: var(--muted);
+  --color-slate-700: var(--ink);
+  --color-slate-800: var(--ink);
+  --color-slate-900: var(--ink);
+  --color-emerald-500: var(--brand);
+  --color-emerald-600: var(--brand);
+  --color-blue-500: var(--brand);
+  --color-red-500: var(--danger);
+  --text-sm: 12px;
+  --text-base: 13px;
+}
+.opfs-heading {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--brand);
+  background: var(--paper);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.opfs-tree {
+  background: var(--paper);
+  border-color: var(--line);
+  max-width: 60%;
+}
+.opfs-tree .group {
+  padding-block: 4px;
+}
+.opfs-tree .group:focus-visible {
+  outline: 1px solid var(--brand);
+  outline-offset: -1px;
+}
+.opfs-note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  text-align: center;
+  flex-direction: column;
+  padding: 14px;
+  color: var(--muted);
+  height: 100%;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.opfs-note svg,
+.opfs-note strong {
+  color: var(--brand);
+}
+.opfs-note code {
+  max-width: 100%;
+}
+@container (max-width: 575px) {
+  .opfs-body {
+    flex-direction: column;
+  }
+  .opfs-tree {
+    width: 100% !important;
+    max-width: none;
+    max-height: 45%;
+    min-height: 72px;
+    border-right: none;
+    border-bottom: 1px solid var(--line);
+  }
+  .opfs-tree + div:not(.flex-1) {
+    display: none;
+  }
+}

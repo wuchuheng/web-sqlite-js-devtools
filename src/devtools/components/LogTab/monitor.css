@@ -1,0 +1,207 @@
+.sql-monitor {
+  display: flex;
+  flex-direction: column;
+  min-height: 170px;
+  height: 100%;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12px;
+  text-align: left;
+}
+.monitor-bar,
+.monitor-bar strong,
+.monitor-meta,
+.monitor-options,
+.monitor-filters,
+.sql-monitor button,
+.monitor-search,
+.monitor-threshold {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.monitor-bar,
+.monitor-filters {
+  padding: 6px 12px;
+  min-height: 40px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line);
+}
+.monitor-bar {
+  background: var(--soft);
+}
+.monitor-bar strong {
+  font-weight: 600;
+}
+.monitor-bar strong i {
+  width: 7px;
+  height: 7px;
+  background: var(--muted);
+  border-radius: 50%;
+}
+.monitor-bar [data-live="true"] i {
+  background: var(--brand);
+  box-shadow: 0 0 0 3px var(--tint);
+}
+.monitor-bar span {
+  margin-right: auto;
+  color: var(--muted);
+  font-size: 11px;
+}
+.sql-monitor button {
+  padding: 4px 7px;
+  min-height: 26px;
+  border-radius: 5px;
+  cursor: pointer;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.sql-monitor :is(button:hover:enabled, button[aria-pressed="true"]) {
+  color: var(--brand);
+  background: var(--tint);
+}
+.sql-monitor button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.monitor-options {
+  gap: 2px;
+}
+.monitor-options button[aria-pressed="true"] {
+  font-weight: 600;
+}
+.monitor-filters {
+  gap: 6px 10px;
+}
+.monitor-threshold,
+.monitor-search {
+  color: var(--muted);
+}
+.monitor-threshold input,
+.monitor-search,
+.monitor-filters select {
+  padding: 4px 6px;
+  min-height: 26px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface);
+}
+.monitor-threshold input {
+  width: 62px;
+  color: var(--ink);
+}
+.monitor-search {
+  flex: 1;
+  min-width: 130px;
+}
+.monitor-search input {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink);
+  outline: none;
+}
+.monitor-search:focus-within {
+  border-color: var(--brand);
+}
+.monitor-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  padding: 16px;
+}
+.monitor-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+}
+.monitor-list li {
+  padding: 7px 12px 10px;
+  border-bottom: 1px solid var(--line);
+  border-left: 3px solid transparent;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 68px;
+}
+.monitor-list li:hover {
+  background: var(--soft);
+}
+.monitor-list li.is-error {
+  border-left-color: var(--danger);
+}
+.monitor-list li.is-slow {
+  border-left-color: #c2821c;
+}
+.monitor-meta {
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--muted);
+  gap: 4px 10px;
+  font-variant-numeric: tabular-nums;
+}
+.monitor-actions {
+  display: flex;
+  margin-left: auto;
+}
+.monitor-meta button {
+  font-size: 11px;
+  color: var(--brand);
+}
+.monitor-level {
+  text-transform: uppercase;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+.monitor-txn {
+  color: var(--brand);
+  background: var(--tint);
+  padding-inline: 5px;
+  border-radius: 4px;
+}
+.monitor-list :is(code, pre) {
+  font:
+    12px/1.6 ui-monospace,
+    "SFMono-Regular",
+    Consolas,
+    monospace;
+}
+.monitor-list :is(pre, .monitor-details, .monitor-params) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.monitor-list pre {
+  margin: 3px 0 0;
+}
+.monitor-params {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.monitor-params code {
+  color: var(--ink);
+}
+.is-error :is(.monitor-level, .monitor-details) {
+  color: var(--danger);
+}
+.is-slow .monitor-duration {
+  font-weight: 600;
+  color: var(--ink);
+}
+@container (max-width: 440px) {
+  .monitor-bar,
+  .monitor-filters {
+    padding-inline: 7px;
+  }
+  .sql-monitor button {
+    padding-inline: 5px;
+  }
+  .monitor-meta {
+    gap: 4px 6px;
+  }
+}

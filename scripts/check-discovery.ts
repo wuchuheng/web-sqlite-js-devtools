@@ -9,10 +9,13 @@ const page = new EventTarget();
 Object.assign(globalThis, { window: page });
 const snapshots: PageSnapshot[] = [];
 const logs: PageLog[] = [];
+const changes: string[] = [];
 page.addEventListener(REPORT, (event) => {
   const message = readReport(event);
   if (message?.type === "snapshot") {
     snapshots.push(message);
+  } else if (message?.type === "changed") {
+    changes.push(message.instanceId);
   } else if (message) {
     logs.push(message);
   }
@@ -20,7 +23,13 @@ page.addEventListener(REPORT, (event) => {
 
 function connection() {
   const callbacks = new Set<(entry: LogEntry) => void>();
+  const watchers = new Set<() => void>();
   return {
+    watchers,
+    onChange(callback: () => void) {
+      watchers.add(callback);
+      return () => watchers.delete(callback);
+    },
     callbacks,
     query() {},
     exec() {},
@@ -52,10 +61,13 @@ assert.equal(first.callbacks.size, 1);
 first.callbacks.forEach((fn) => fn({ level: "info", data: 3n }));
 assert.equal(logs[0].message, "3");
 assert.equal(logs[0].instanceId, instanceId);
+first.watchers.forEach((fn) => fn());
+assert.deepEqual(changes, [instanceId]);
 
 const top = { documentId: "A", frameId: 0, snapshot: last() };
 snapshot({}, "web-sqlite:closed");
 assert.equal(first.callbacks.size, 0);
+assert.equal(first.watchers.size, 0);
 const empty = { documentId: "B", frameId: 1, snapshot: last() };
 assert.equal(tabState(2, [top, empty]).databases[0].documentId, "A");
 const replacement = connection();
@@ -93,5 +105,6 @@ assert.equal(first.callbacks.size, 1);
 assert.equal(last().databases[0].name, "foo.sqlite3");
 detach();
 assert.equal(first.callbacks.size, 0);
+assert.equal(first.watchers.size, 0);
 assert.equal(readReport(new CustomEvent(REPORT, { detail: "{" })), undefined);
 console.log("Discovery checks passed");

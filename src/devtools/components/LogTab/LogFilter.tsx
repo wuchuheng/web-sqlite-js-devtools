@@ -1,70 +1,74 @@
-/**
- * Log filter component (F-018: added warn level support)
- *
- * @remarks
- * Provides level filter buttons (All/Info/Debug/Error/Warn) for filtering log entries.
- *
- * @param props.levelFilter - Current filter level
- * @param props.onLevelChange - Callback when filter level changes
- * @param props.entryCount - Total entry count
- * @param props.filteredCount - Filtered entry count
- *
- * @returns JSX.Element - Filter controls
- */
-interface LogFilterProps {
-  levelFilter: "all" | "info" | "debug" | "error" | "warn";
-  onLevelChange: (level: "all" | "info" | "debug" | "error" | "warn") => void;
-  entryCount: number;
-  filteredCount: number;
-}
+import { FiSearch } from "react-icons/fi";
+import type { Filters } from "./activity";
 
-const LEVEL_OPTIONS: readonly ("all" | "info" | "debug" | "error" | "warn")[] =
-  ["all", "info", "debug", "error", "warn"] as const;
+const categories = ["All", "Slow", "Errors", "Transactions"] as const;
+type Props = { filters: Filters; update: (patch: Partial<Filters>) => void };
 
-export const LogFilter = ({
-  levelFilter,
-  onLevelChange,
-  entryCount,
-  filteredCount,
-}: LogFilterProps) => {
+export function LogFilter({ filters, update }: Props) {
   return (
-    <div className="flex items-center gap-4 px-4 py-3 border-b border-gray-200 bg-gray-50">
-      <label htmlFor="log-filter" className="text-sm font-medium text-gray-700">
-        Filter:
-      </label>
-
+    <div className="monitor-filters">
       <div
-        id="log-filter"
-        className="flex gap-2"
+        className="monitor-options"
         role="group"
-        aria-label="Log level filter"
+        aria-label="Filter activity"
       >
-        {LEVEL_OPTIONS.map((level) => (
+        {categories.map((category) => (
           <button
-            key={level}
             type="button"
-            onClick={() => onLevelChange(level)}
-            className={`
-              px-3 py-1 text-sm rounded transition-colors
-              ${
-                levelFilter === level
-                  ? "bg-blue-600 text-white"
-                  : "bg-white text-gray-700 hover:bg-gray-200 border border-gray-300"
-              }
-            `}
-            aria-pressed={levelFilter === level}
+            key={category}
+            aria-pressed={filters.category === category}
+            onClick={() => update({ category })}
           >
-            {level === "all"
-              ? "All"
-              : level.charAt(0).toUpperCase() + level.slice(1)}
+            {category}
           </button>
         ))}
       </div>
-
-      <div className="ml-auto text-sm text-gray-500">
-        Showing {filteredCount} of {entryCount}{" "}
-        {entryCount === 1 ? "entry" : "entries"}
-      </div>
+      <label className="monitor-threshold">
+        Slow ≥{" "}
+        <input
+          type="number"
+          min="0"
+          aria-label="Slow threshold in milliseconds"
+          value={filters.threshold}
+          onChange={(e) =>
+            update({ threshold: Math.max(0, Number(e.target.value)) })
+          }
+        />{" "}
+        ms
+      </label>
+      <select
+        aria-label="Log source"
+        value={filters.source}
+        onChange={(e) => update({ source: e.target.value })}
+      >
+        <option value="">All sources</option>
+        <option>App</option>
+        <option>DevTools</option>
+        <option>Internal</option>
+        <option>Unknown</option>
+      </select>
+      <select
+        aria-label="Log level"
+        value={filters.level}
+        onChange={(e) => update({ level: e.target.value })}
+      >
+        <option value="">All levels</option>
+        {["info", "debug", "error", "warn"].map((level) => (
+          <option key={level} value={level}>
+            {level}
+          </option>
+        ))}
+      </select>
+      <label className="monitor-search">
+        <FiSearch />
+        <input
+          type="search"
+          placeholder="Filter SQL or values"
+          aria-label="Filter SQL or values"
+          value={filters.search}
+          onChange={(e) => update({ search: e.target.value })}
+        />
+      </label>
     </div>
   );
-};
+}

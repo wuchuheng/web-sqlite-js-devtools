@@ -4,14 +4,31 @@ import {
 } from "../bridge/inspectedWindow";
 import type {
   DBInterface,
+  ConsoleResult,
+  DatabaseInfo,
+  ReleaseInfo,
   ReleaseConfig,
   SQLParams,
   SqlValue,
 } from "../../types/DB";
 import type { DatabaseTarget } from "@/shared/messages";
-import { currentSelection } from "./inspectionSession";
+import { currentSelection, receiveChange } from "./inspectionSession";
 
-export type { ReleaseConfig, SQLParams, SqlValue };
+export type {
+  ConsoleResult,
+  DatabaseInfo,
+  ReleaseInfo,
+  ReleaseConfig,
+  SQLParams,
+  SqlValue,
+};
+
+export type SchemaObject = {
+  name: string;
+  type: "table" | "view" | "index" | "trigger";
+  tableName: string;
+  sql: string | null;
+};
 
 export type ServiceResponse<T> = {
   success: boolean;
@@ -104,21 +121,38 @@ export type OpfsFileEntry = {
  * OPFS download result with blob URL
  */
 export type OpfsDownloadResult = {
-  blobUrl: string; // Object URL for download
   filename: string; // Extracted filename
 };
 
 type Target = DatabaseTarget | null | undefined;
 type Command =
+  | { type: "objects" }
+  | { type: "completions" }
+  | { type: "console"; sql: string }
+  | { type: "info" }
+  | { type: "releases" }
+  | { type: "preview"; sql: string }
   | { type: "tables" }
   | { type: "schema"; tableName: string }
-  | { type: "rows"; sql: string; limit: number; offset: number }
+  | {
+      type: "rows";
+      sql: string;
+      limit: number;
+      offset: number;
+      params?: SQLParams;
+    }
   | { type: "exec"; sql: string; params?: SQLParams }
-  | { type: "release"; config: ReleaseConfig }
-  | { type: "rollback"; version: string }
+  | { type: "release"; config: ReleaseConfig; expectedVersion?: string }
+  | { type: "rollback"; version: string; expectedVersion?: string }
   | { type: "version" };
 
 type Results = {
+  objects: SchemaObject[];
+  completions: Record<string, string[]>;
+  console: ConsoleResult;
+  info: DatabaseInfo;
+  releases: ReleaseInfo[];
+  preview: void;
   tables: string[];
   schema: TableSchema;
   rows: QueryResult;
@@ -131,8 +165,18 @@ type Results = {
 // Chrome serializes this function without its surrounding module scope.
 async function inspectDatabase(
   target: DatabaseTarget,
-  command: Command,
-): Promise<ServiceResponse<Results[keyof Results]>> {
+  encoded: string,
+): Promise<ServiceResponse<string>> {
+  const command: Command = JSON.parse(encoded, (_, value) => {
+    const marker = value?.$sqlite;
+    if (Array.isArray(marker) && marker[0] === "int") {
+      return BigInt(marker[1]);
+    }
+    if (Array.isArray(marker) && marker[0] === "blob") {
+      return Uint8Array.from(marker[1]);
+    }
+    return value;
+  });
   const resolve = () => {
     const registry = window as unknown as Record<
       symbol,
@@ -153,17 +197,99 @@ async function inspectDatabase(
   if (!db) {
     return stale;
   }
-  const ok = <T>(data: T) =>
-    resolve() === db ? { success: true, data } : stale;
-  const query = (sql: string, params?: SQLParams) => {
+  // Chrome serializes executeScript arguments and results as JSON. Tag only
+  // values SQLite never returns as native JSON, preserving arbitrary column names.
+  const ok = <T>(data: T) => {
+    if (resolve() !== db) {
+      return stale;
+    }
+    const encoded = JSON.stringify(data, (_, v) => {
+      if (typeof v === "bigint") {
+        return { $sqlite: ["int", String(v)] };
+      }
+      if (v instanceof Uint8Array) {
+        return { $sqlite: ["blob", Array.from(v)] };
+      }
+      return v;
+    });
+    return { success: true, data: encoded };
+  };
+  const query = async (sql: string, params?: SQLParams) => {
     if (resolve() !== db) {
       throw new Error(stale.error);
+    }
+    if (db.devTool?.execute) {
+      const result = await db.devTool.execute(sql, params);
+      if (result.truncated) {
+        throw new Error("Too many schema entries for this view.");
+      }
+      return result.rows.map((row) =>
+        Object.fromEntries(
+          result.columns.map((key, index) => [key, row[index]]),
+        ),
+      ) as Record<string, unknown>[];
     }
     return db.query<Record<string, unknown>>(sql, params);
   };
 
   try {
     switch (command.type) {
+      case "console": {
+        if (db.devTool?.execute) {
+          return ok(await db.devTool.execute(command.sql));
+        }
+        // On 2.3.1 query() already executes scripts, including writes. Never retry as exec().
+        const start = performance.now();
+        const result = await db.query<Record<string, SqlValue>>(command.sql);
+        const columns = Object.keys(result[0] ?? {});
+        return ok({
+          columns,
+          rows: result
+            .slice(0, 10000)
+            .map((row) => columns.map((key) => row[key])),
+          duration: performance.now() - start,
+          truncated: result.length > 10000,
+        });
+      }
+      case "objects": {
+        return ok(
+          await query(
+            "SELECT type, name, tbl_name AS tableName, sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' ORDER BY type, name COLLATE NOCASE",
+          ),
+        );
+      }
+      case "completions": {
+        const rows = await query(
+          "SELECT s.name AS tbl, p.name AS col FROM sqlite_schema AS s JOIN pragma_table_xinfo(s.name) AS p WHERE s.type IN ('table','view') AND s.name NOT GLOB 'sqlite_*' ORDER BY s.name, p.cid",
+        );
+        const schema: Record<string, string[]> = Object.create(null);
+        for (const row of rows) {
+          (schema[String(row.tbl)] ??= []).push(String(row.col));
+        }
+        return ok(schema);
+      }
+      case "info":
+        if (!db.devTool?.getInfo) {
+          throw new Error(
+            "Database details require web-sqlite-js 2.4.0 beta or later.",
+          );
+        }
+        return ok(await db.devTool.getInfo());
+      case "releases":
+        if (!db.devTool?.getReleases) {
+          throw new Error(
+            "Release history requires web-sqlite-js 2.4.0 beta or later.",
+          );
+        }
+        return ok(await db.devTool.getReleases());
+      case "preview":
+        if (!db.devTool?.previewSeed) {
+          throw new Error(
+            "Isolated preview requires web-sqlite-js 2.4.0 beta or later.",
+          );
+        }
+        await db.devTool.previewSeed(command.sql);
+        return ok(null);
       case "tables": {
         let rows: Record<string, unknown>[];
         try {
@@ -194,7 +320,7 @@ async function inspectDatabase(
           return `"${identifier.replace(/"/g, '""')}"`;
         };
         // Get column details from PRAGMA table_info
-        const pragmaSql = `PRAGMA table_info(${escapeIdentifier(tblName)})`;
+        const pragmaSql = `PRAGMA table_xinfo(${escapeIdentifier(tblName)})`;
         const columnRows = await query(pragmaSql);
 
         // Normalize to ColumnInfo format
@@ -210,36 +336,31 @@ async function inspectDatabase(
         );
 
         const ddlRows = await query(
-          "SELECT sql FROM sqlite_master WHERE type='table' AND name = ?",
+          "SELECT sql FROM sqlite_master WHERE type IN ('table','view') AND name = ?",
           [tblName],
         );
-        let ddl = String(ddlRows[0]?.sql ?? "");
-        // If DDL is empty, generate it from column schema
-        if (!ddl) {
-          const columnDefs = columns.map((col) => {
-            let def = `    ${escapeIdentifier(col.name)} ${col.type || "TEXT"}`;
-            if (col.pk > 0) {
-              def += " PRIMARY KEY";
-            }
-            if (col.notnull > 0) {
-              def += " NOT NULL";
-            }
-            if (col.dflt_value !== null) {
-              def += ` DEFAULT ${String(col.dflt_value)}`;
-            }
-            return def;
-          });
-          ddl = `CREATE TABLE ${escapeIdentifier(tblName)} (\n${columnDefs.join(",\n")}\n);`;
-        }
-
+        const ddl = String(ddlRows[0]?.sql ?? "");
         return ok({ columns, ddl });
       }
       case "rows": {
-        const { sql, limit, offset } = command;
-        const countRows = await query(`SELECT COUNT(*) as total FROM (${sql})`);
+        const { sql, limit, offset, params } = command;
+        if (
+          !Number.isSafeInteger(limit)
+          || limit < 1
+          || limit > 10000
+          || !Number.isSafeInteger(offset)
+          || offset < 0
+        ) {
+          throw new Error("Invalid page size or offset");
+        }
+        const countRows = await query(
+          `SELECT COUNT(*) as total FROM (${sql})`,
+          params,
+        );
         const total = Number(countRows[0]?.total ?? 0);
         const rows = await query(
           `SELECT * FROM (${sql}) LIMIT ${limit} OFFSET ${offset}`,
+          params,
         );
         return ok({
           rows: rows as Record<string, SqlValue>[],
@@ -260,15 +381,18 @@ async function inspectDatabase(
           throw new Error("DevTool API not available on this database");
         }
         if (command.type === "rollback") {
-          await db.devTool.rollback(command.version);
+          await db.devTool.rollback(command.version, command.expectedVersion);
           return ok({ currentVersion: command.version });
         }
-        await db.devTool.release(command.config);
+        await db.devTool.release(command.config, command.expectedVersion);
         return ok({
           devVersion: `${target.name}-dev-${command.config.version}`,
         });
       }
       case "version": {
+        if (db.devTool?.getInfo) {
+          return ok({ version: (await db.devTool.getInfo()).version });
+        }
         try {
           const [row] = await query("PRAGMA user_version");
           const value = Number(row?.user_version ?? 0);
@@ -314,12 +438,45 @@ async function request<C extends Command>(
     const reply = await inspectedWindowBridge.execute({
       options: { database: selection },
       func: inspectDatabase,
-      args: [selection, command],
+      args: [
+        selection,
+        JSON.stringify(command, (_, value) => {
+          if (typeof value === "bigint") {
+            return { $sqlite: ["int", String(value)] };
+          }
+          if (value instanceof ArrayBuffer) {
+            value = new Uint8Array(value);
+          }
+          if (value instanceof Uint8Array) {
+            return { $sqlite: ["blob", Array.from(value)] };
+          }
+          return value;
+        }),
+      ],
     });
     if (selection !== currentSelection(target)) {
       return stale;
     }
-    return reply as ServiceResponse<Results[C["type"]]>;
+    if (!reply.success || !reply.data) {
+      return { success: false, error: reply.error, stale: reply.stale };
+    }
+    const data = JSON.parse(reply.data, (_, value) => {
+      const marker = value?.$sqlite;
+      if (command.type !== "completions" && Array.isArray(marker)) {
+        if (marker[0] === "int") {
+          return BigInt(marker[1]);
+        }
+        if (marker[0] === "blob") {
+          return Uint8Array.from(marker[1]);
+        }
+      }
+      return value;
+    });
+    // The legacy console has no onChange. Refresh once after its own commands only.
+    if (command.type === "console" && data.changes === undefined) {
+      receiveChange(selection);
+    }
+    return { success: true, data };
   } catch (error) {
     return error instanceof StaleDocumentError
       || selection !== currentSelection(target)
@@ -327,6 +484,19 @@ async function request<C extends Command>(
       : { success: false, error: String(error) };
   }
 }
+
+export const getObjects = (target: Target) =>
+  request(target, { type: "objects" });
+export const getCompletions = (target: Target) =>
+  request(target, { type: "completions" });
+export const getDatabaseInfo = (target: Target) =>
+  request(target, { type: "info" });
+export const getReleases = (target: Target) =>
+  request(target, { type: "releases" });
+export const previewSeed = (target: Target, sql: string) =>
+  request(target, { type: "preview", sql });
+export const executeSQL = (target: Target, sql: string) =>
+  request(target, { type: "console", sql });
 
 export const getTableList = (target: Target) =>
   request(target, { type: "tables" });
@@ -339,7 +509,8 @@ export const queryTableData = (
   sql: string,
   limit: number,
   offset: number,
-) => request(target, { type: "rows", sql, limit, offset });
+  params?: SQLParams,
+) => request(target, { type: "rows", sql, limit, offset, params });
 
 export const execSQL = (target: Target, sql: string, params?: SQLParams) =>
   request(target, { type: "exec", sql, ...(params && { params }) });
@@ -349,9 +520,11 @@ export const devRelease = (
   version: string,
   migrationSQL?: string,
   seedSQL?: string,
+  expectedVersion?: string,
 ) =>
   request(target, {
     type: "release",
+    expectedVersion,
     config: {
       version,
       migrationSQL: migrationSQL ?? "",
@@ -359,8 +532,11 @@ export const devRelease = (
     },
   });
 
-export const devRollback = (target: Target, version: string) =>
-  request(target, { type: "rollback", version });
+export const devRollback = (
+  target: Target,
+  version: string,
+  expectedVersion?: string,
+) => request(target, { type: "rollback", version, expectedVersion });
 
 export const getDbVersion = (target: Target) =>
   request(target, { type: "version" });
@@ -546,26 +722,7 @@ export const getOpfsFiles = async (
   });
 };
 
-/**
- * Download OPFS file to user's machine
- *
- * @remarks
- * 1. Resolve file handle from path
- * 2. Read file and create blob URL
- * 3. Return response with cleanup responsibility
- *
- * @param path - Path to the file to download
- * @returns Download result with blob URL and filename
- *
- * **IMPORTANT**: The caller is responsible for cleanup:
- * ```typescript
- * const result = await databaseService.downloadOpfsFile(path);
- * if (result.success) {
- *   // Use blobUrl for download
- *   // Later: URL.revokeObjectURL(result.data.blobUrl);
- * }
- * ```
- */
+/** File URLs belong to the page origin. Trigger the download in that document. */
 export const downloadOpfsFile = async (
   path: string,
 ): Promise<ServiceResponse<OpfsDownloadResult>> => {
@@ -616,12 +773,12 @@ export const downloadOpfsFile = async (
 
         // Phase 2: Read file and create blob URL
         const file = await fileHandle.getFile();
-        const arrayBuffer = await file.arrayBuffer();
-        const blob = new Blob([arrayBuffer], { type: file.type });
-        const blobUrl = URL.createObjectURL(blob);
-
-        // Phase 3: Return response with cleanup responsibility
-        return ok({ blobUrl, filename });
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(file);
+        link.download = filename;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+        return ok({ filename });
       } catch (error) {
         return { success: false as const, error: String(error) };
       }
@@ -823,10 +980,10 @@ export const getFileContent = async (
 ): Promise<
   ServiceResponse<{
     type: "text" | "image" | "binary";
-    content: string | Blob;
+    content: string;
     metadata: {
       size: number;
-      lastModified: Date;
+      lastModified: number;
       mimeType: string;
     };
   }>
@@ -893,7 +1050,11 @@ export const getFileContent = async (
 
           // Fallback to extension detection
           const ext = name.toLowerCase();
+          if (/\.(?:png|jpe?g|webp|gif|avif|bmp)$/i.test(name)) {
+            return "image";
+          }
           const textExtensions = [
+            ".sql",
             ".log",
             ".txt",
             ".md",
@@ -931,7 +1092,7 @@ export const getFileContent = async (
         }
 
         // 3. Read content based on type
-        let content: string | Blob;
+        let content: string;
         let warning: string | undefined;
 
         if (fileType === "text") {
@@ -947,9 +1108,17 @@ export const getFileContent = async (
               `Failed to read file content: ${String(encodingError)}`,
             );
           }
+        } else if (fileType === "image") {
+          // Chrome scripting results cannot transfer Blob objects.
+          content = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result));
+            reader.onerror = () => reject(reader.error);
+            reader.readAsDataURL(file);
+          });
         } else {
-          // Return file as Blob for images and binary
-          content = new Blob([await file.arrayBuffer()], { type: mimeType });
+          // Binary previews show only metadata, regardless of database size.
+          content = "";
         }
 
         // Return response with content and metadata
@@ -958,7 +1127,7 @@ export const getFileContent = async (
           content,
           metadata: {
             size,
-            lastModified: new Date(lastModified),
+            lastModified,
             mimeType,
             ...(warning ? { warning } : {}),
           },
@@ -975,6 +1144,12 @@ export const getFileContent = async (
  * Database service API
  */
 export const databaseService = Object.freeze({
+  getObjects,
+  getCompletions,
+  getDatabaseInfo,
+  getReleases,
+  previewSeed,
+  executeSQL,
   getTableList,
   getTableSchema,
   queryTableData,

@@ -13,7 +13,11 @@ import {
   type DatabaseTarget,
   type TabState,
 } from "@/shared/messages";
-import { receiveLog, selectTarget } from "../services/inspectionSession";
+import {
+  receiveLog,
+  selectTarget,
+  receiveChange,
+} from "../services/inspectionSession";
 import { databaseId, selectionFor } from "../utils/databaseNames";
 
 type PanelState = {
@@ -64,6 +68,7 @@ export const DatabaseProvider = ({ children }: { children: ReactNode }) => {
         setState(next);
       },
       receiveLog,
+      receiveChange,
     );
   }, [attempt]);
 

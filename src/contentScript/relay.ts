@@ -21,7 +21,7 @@ function connect() {
 }
 
 function forward(message: PageMessage) {
-  if (!port && message.type === "log-entry") {
+  if (!port && message.type !== "snapshot") {
     // After suspension the worker needs the document's identity before the first log.
     refresh();
   }
