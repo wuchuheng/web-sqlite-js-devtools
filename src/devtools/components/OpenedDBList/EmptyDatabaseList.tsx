@@ -1,48 +1,41 @@
 import { SiSqlite } from "react-icons/si";
-import { IoMdRefresh } from "react-icons/io";
+import type { TabState } from "@/shared/messages";
 
-/**
- * Empty database list props (F-018: refresh now optional)
- */
 interface EmptyDatabaseListProps {
-  /** Optional function to refresh database list (no longer needed with real-time updates) */
-  refresh?: () => void;
+  status: TabState["status"];
+  retry: () => void;
 }
 
-/**
- * Empty state component when no databases are opened
- *
- * @remarks
- * Displays helpful message and optional refresh button.
- * Uses SiSqlite icon from react-icons/si.
- * Refresh button is optional (F-018): auto-refresh via real-time messages.
- *
- * @param props.refresh - Optional function to refresh database list
- *
- * @returns JSX.Element - Empty state with optional refresh button
- */
-export const EmptyDatabaseList = ({ refresh }: EmptyDatabaseListProps) => {
+export const EmptyDatabaseList = ({
+  status,
+  retry,
+}: EmptyDatabaseListProps) => {
+  const detached = status === "detached";
   return (
-    <div className="flex flex-col items-center justify-center h-full p-8 text-center">
+    <div
+      role="status"
+      className="flex flex-col items-center justify-center h-full p-8 text-center"
+    >
       <SiSqlite className="text-primary-600 text-6xl mb-6" />
       <h1 className="text-2xl font-semibold text-gray-700 mb-2">
-        No Opened Databases
+        {status === "ready"
+          ? "No open databases"
+          : detached
+            ? "Document unavailable"
+            : "Waiting for web-sqlite-js"}
       </h1>
-      <p className="text-gray-600 mb-4">
-        Could not detect any opened databases.
-      </p>
       <p className="text-gray-500 text-sm mb-6">
-        Open a page that uses web-sqlite-js to see databases here.
+        {detached
+          ? "Waiting for the inspected page to reconnect."
+          : "Databases will appear here as the page opens them."}
       </p>
-      {refresh && (
+      {detached && (
         <button
-          onClick={refresh}
-          aria-label="Refresh database list"
-          className="flex items-center gap-2 px-4 py-2 bg-primary-600 text-white rounded hover:bg-primary-700 transition-colors"
-          title="Manual refresh (auto-refresh enabled)"
+          type="button"
+          className="text-primary-600 underline"
+          onClick={retry}
         >
-          <IoMdRefresh size={18} />
-          Refresh
+          Retry
         </button>
       )}
     </div>

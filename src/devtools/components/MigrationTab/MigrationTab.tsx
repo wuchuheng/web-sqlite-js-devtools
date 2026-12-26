@@ -1,6 +1,5 @@
-import { useParams } from "react-router-dom";
 import { useState } from "react";
-import { decodeDatabaseName } from "@/devtools/utils/databaseNames";
+import { useDatabases } from "@/devtools/contexts/DatabaseRefreshContext";
 import { databaseService } from "@/devtools/services/databaseService";
 import { useInspectedWindowRequest } from "@/devtools/hooks/useInspectedWindowRequest";
 
@@ -17,8 +16,7 @@ import { useInspectedWindowRequest } from "@/devtools/hooks/useInspectedWindowRe
  * @returns JSX.Element - Migration tab layout
  */
 export const MigrationTab = () => {
-  const params = useParams<{ dbname: string }>();
-  const dbname = decodeDatabaseName(params.dbname || "");
+  const { target } = useDatabases();
 
   const [version, setVersion] = useState("1.0.0");
   const [migrationSQL, setMigrationSQL] = useState(
@@ -34,13 +32,13 @@ export const MigrationTab = () => {
     isLoading: versionLoading,
     reload: reloadVersion,
   } = useInspectedWindowRequest(
-    () => databaseService.getDbVersion(dbname),
-    [dbname],
+    () => databaseService.getDbVersion(target),
+    [target?.instanceId],
     null,
   );
 
   const handleTestRelease = async () => {
-    if (!dbname) {
+    if (!target) {
       return;
     }
 
@@ -50,12 +48,15 @@ export const MigrationTab = () => {
 
     try {
       const response = await databaseService.devRelease(
-        dbname,
+        target,
         version,
         migrationSQL,
         undefined, // No seed SQL for migration tab
       );
 
+      if (response.stale) {
+        return;
+      }
       if (response.success && response.data) {
         setResult(`Dev version created: ${response.data.devVersion}`);
       } else {
@@ -69,7 +70,7 @@ export const MigrationTab = () => {
   };
 
   const handleRollback = async () => {
-    if (!dbname) {
+    if (!target) {
       return;
     }
 
@@ -78,8 +79,11 @@ export const MigrationTab = () => {
     setResult(null);
 
     try {
-      const response = await databaseService.devRollback(dbname, version);
+      const response = await databaseService.devRollback(target, version);
 
+      if (response.stale) {
+        return;
+      }
       if (response.success && response.data) {
         setResult(`Rolled back to version: ${response.data.currentVersion}`);
       } else {
@@ -92,7 +96,7 @@ export const MigrationTab = () => {
     }
   };
 
-  if (!dbname) {
+  if (!target) {
     return (
       <div className="p-4 text-sm text-secondary-500">
         No database selected.

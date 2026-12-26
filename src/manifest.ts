@@ -17,7 +17,7 @@ export default defineManifest({
   },
   action: {
     default_popup: "popup.html",
-    default_icon: "img/logo-48.png",
+    default_icon: "img/logo-48-inactive.png",
   },
   devtools_page: "devtools.html",
   background: {
@@ -29,12 +29,14 @@ export default defineManifest({
       matches: ["http://*/*", "https://*/*"],
       js: ["src/contentScript/index.tsx"],
       all_frames: true,
+      run_at: "document_start",
       world: "MAIN",
     },
     {
       matches: ["http://*/*", "https://*/*"],
       js: ["src/contentScript/relay.ts"],
       all_frames: true,
+      run_at: "document_start",
       // world: "ISOLATED" is the default
     },
   ],

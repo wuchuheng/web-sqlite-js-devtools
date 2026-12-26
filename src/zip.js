@@ -16,7 +16,7 @@ const outputDir = join(__dirname, "../dist");
 // Create ZIP task
 export const createZip = () => {
   return gulp
-    .src(`${distDir}/**/*`)
+    .src(`${distDir}/**/*`, { encoding: false })
     .pipe(zip(`${pkg.name}-${pkg.version}.zip`))
     .pipe(gulp.dest(outputDir));
 };

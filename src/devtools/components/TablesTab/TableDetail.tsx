@@ -1,6 +1,6 @@
 import { useParams, useNavigate, useLocation } from "react-router-dom";
-import { useMemo, useCallback, useState, useEffect } from "react";
-import { decodeDatabaseName } from "@/devtools/utils/databaseNames";
+import { useCallback, useState, useEffect } from "react";
+import { useDatabases } from "@/devtools/contexts/DatabaseRefreshContext";
 import { BsReverseLayoutSidebarInsetReverse } from "react-icons/bs";
 import { SchemaPanel } from "./SchemaPanel";
 import { PaginationBar } from "../TableTab/PaginationBar";
@@ -14,23 +14,17 @@ import { ResizeHandle } from "@/devtools/components/Shared/ResizeHandle";
  * TableDetail component
  *
  * @remarks
- * - Renders for /openedDB/:dbname/tables/:tableName route
+ * - Renders for /openedDB/:targetId/tables/:tableName route
  * - Split view: Table data (left) + DDL panel (right)
  * - Always shows DDL panel when table is selected
  *
  * @returns JSX.Element - Table detail view
  */
 export const TableDetail = () => {
-  const params = useParams<{ dbname: string; tableName: string }>();
+  const { target } = useDatabases();
+  const { targetId = "", tableName = "" } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
-
-  const dbname = useMemo(
-    () => decodeDatabaseName(params.dbname || ""),
-    [params.dbname],
-  );
-  const tableName = params.tableName || "";
-  const _rawDbname = params.dbname || "";
 
   // Pagination state - properly sync with URL search params
   const [page, setPage] = useState(0);
@@ -115,8 +109,8 @@ export const TableDetail = () => {
     error: schemaError,
     reload: reloadSchema,
   } = useInspectedWindowRequest(
-    () => databaseService.getTableSchema(dbname, tableName),
-    [dbname, tableName],
+    () => databaseService.getTableSchema(target, tableName),
+    [targetId, tableName],
     null,
   );
 
@@ -135,9 +129,9 @@ export const TableDetail = () => {
         throw new Error("Invalid table name");
       }
       const sql = `SELECT * FROM "${safeTableName}"`;
-      return databaseService.queryTableData(dbname, sql, limit, page * limit);
+      return databaseService.queryTableData(target, sql, limit, page * limit);
     },
-    [dbname, tableName, limit, page],
+    [targetId, tableName, limit, page],
     null,
   );
 
@@ -171,7 +165,7 @@ export const TableDetail = () => {
       <div className="flex items-center justify-between border-b border-secondary-200 bg-white">
         {/* Left: Opened table tabs */}
         <OpenedTableTabs
-          dbname={dbname}
+          dbname={targetId}
           tabs={openedTabs}
           activeTab={activeTab}
           onOpenTable={handleOpenTable}

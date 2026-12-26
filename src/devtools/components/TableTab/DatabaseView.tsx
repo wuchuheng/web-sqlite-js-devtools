@@ -1,36 +1,28 @@
+import { databaseId } from "@/devtools/utils/databaseNames";
 import { useEffect, useMemo, useState } from "react";
-import { useParams } from "react-router-dom";
 import { TableList } from "./TableList";
 import { TableTabs, type TableTab } from "./TableTabs";
 import { TableContent } from "./TableContent";
-import { decodeDatabaseName } from "@/devtools/utils/databaseNames";
+import { useDatabases } from "@/devtools/contexts/DatabaseRefreshContext";
 
 /**
- * Database view for /openedDB/:dbname route
+ * Database view for /openedDB/:targetId route
  *
  * @remarks
  * Renders the table list and table content viewer with multi-tab support.
  *
- * 1. Decode dbname from route params
+ * 1. Bind table tabs to the selected instance
  * 2. Clear all tabs when database changes
  * 3. Render table list + tab bar + table content
  *
  * @returns JSX.Element - Database view layout
  */
 export const DatabaseView = () => {
-  const params = useParams<{ dbname: string }>();
+  const { target } = useDatabases();
   const [openTabs, setOpenTabs] = useState<TableTab[]>([]);
   const [activeTab, setActiveTab] = useState<TableTab | null>(null);
 
-  /**
-   * 1. Decode dbname from the route param
-   * 2. Fallback to raw value on decode errors
-   * 3. Return empty string when missing
-   */
-  const dbname = useMemo(() => {
-    const rawName = params.dbname || "";
-    return decodeDatabaseName(rawName);
-  }, [params.dbname]);
+  const dbname = target ? databaseId(target) : "";
 
   /**
    * Clear all tabs when database changes

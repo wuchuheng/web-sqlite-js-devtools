@@ -1,64 +1,37 @@
-/**
- * 1. Decode URL-encoded database names safely
- * 2. Fall back to raw value on decode errors
- * 3. Return empty string for empty input
- *
- * @param value - Encoded database name
- * @returns Decoded database name
- */
-export const decodeDatabaseName = (value: string): string => {
-  if (!value) {
-    return "";
-  }
+import type { DatabaseTarget, TabState } from "@/shared/messages";
 
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return value;
-  }
+// Chrome document IDs and observer IDs are URL-safe. Names never enter the route.
+export const databaseId = (target: DatabaseTarget) =>
+  `${target.documentId}:${target.instanceId}`;
+
+export const databaseLabel = (target: DatabaseTarget) => {
+  const name = target.name || ".sqlite3";
+  return target.frameId ? `${name} · Frame ${target.frameId}` : name;
 };
 
-/**
- * 1. Read /openedDB/:dbname from pathname
- * 2. Extract only the database name (stops at next / or end)
- * 3. Decode URL-encoded database name
- * 4. Return null when not on database route
- *
- * @param pathname - Current route pathname
- * @returns Active database name or null
- *
- * @example
- * - getDatabaseNameFromPath("/openedDB/my-db/tables") → "my-db"
- * - getDatabaseNameFromPath("/openedDB/my-db/query") → "my-db"
- * - getDatabaseNameFromPath("/openedDB/encoded%20name") → "encoded name"
- * - getDatabaseNameFromPath("/logs/test") → null
- */
-export const getDatabaseNameFromPath = (pathname: string): string | null => {
-  const prefix = "/openedDB/";
+export const databaseFilename = (target: DatabaseTarget) =>
+  `${target.name}.sqlite3`;
 
-  // 1. Check if pathname starts with the database route prefix
-  if (!pathname.startsWith(prefix)) {
-    return null;
+export const draftKey = (target: DatabaseTarget) =>
+  `${target.documentId}:${target.name}`;
+
+export function selectionFor(state: TabState | undefined, id?: string) {
+  const target = state?.databases.find((db) => databaseId(db) === id);
+  if (!id || !state || target) {
+    return { target };
   }
 
-  // 2. Extract the part after /openedDB/
-  const afterPrefix = pathname.slice(prefix.length);
-  if (!afterPrefix) {
-    return null;
+  const doc = state.docs.find((item) => item.documentId === id.split(":")[0]);
+  if (doc?.status === "error" || (!doc && state.status === "error")) {
+    return {
+      error: doc?.error || state.error || "Unable to inspect the document.",
+    };
   }
-
-  // 3. Extract only the database name (stop at next / or end of string)
-  // This handles nested routes like /openedDB/:dbname/tables, /openedDB/:dbname/query, etc.
-  const slashIndex = afterPrefix.indexOf("/");
-  const encodedName =
-    slashIndex === -1
-      ? afterPrefix // No slash, use entire string
-      : afterPrefix.slice(0, slashIndex); // Has slash, use part before first slash
-
-  if (!encodedName) {
-    return null;
+  if (!doc || doc.status === "absent") {
+    return { unavailable: "Document unavailable. Waiting for a connection." };
   }
-
-  // 4. Decode the URL-encoded database name
-  return decodeDatabaseName(encodedName) || null;
-};
+  return {
+    unavailable:
+      "The selected database closed. Select an open database to continue.",
+  };
+}

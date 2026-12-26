@@ -70,8 +70,9 @@ async function getHistoryForDb(dbname: string): Promise<QueryHistoryEntry[]> {
 async function saveHistoryEntry(entry: QueryHistoryEntry): Promise<void> {
   const { sql, dbname, timestamp } = entry;
 
-  // 1. Get existing history for database
-  const existing = await getHistoryForDb(dbname);
+  const result = await chrome.storage.local.get(QUERY_HISTORY_KEY);
+  const storage: QueryHistoryStorage = result[QUERY_HISTORY_KEY] || {};
+  const existing = storage[dbname] || [];
 
   // 2. Check for consecutive duplicate (last entry)
   const lastEntry = existing[0];
@@ -87,6 +88,7 @@ async function saveHistoryEntry(entry: QueryHistoryEntry): Promise<void> {
 
     await chrome.storage.local.set({
       [QUERY_HISTORY_KEY]: {
+        ...storage,
         [dbname]: updatedHistory,
       },
     });
@@ -100,8 +102,6 @@ async function saveHistoryEntry(entry: QueryHistoryEntry): Promise<void> {
   const limitedHistory = newHistory.slice(0, 50);
 
   // 6. Persist to storage
-  const result = await chrome.storage.local.get(QUERY_HISTORY_KEY);
-  const storage: QueryHistoryStorage = result[QUERY_HISTORY_KEY] || {};
 
   await chrome.storage.local.set({
     [QUERY_HISTORY_KEY]: {

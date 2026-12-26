@@ -1,4 +1,8 @@
-import { useParams } from "react-router-dom";
+import {
+  databaseFilename,
+  databaseLabel,
+  draftKey,
+} from "@/devtools/utils/databaseNames";
 import {
   useState,
   useImperativeHandle,
@@ -7,7 +11,7 @@ import {
   useCallback,
 } from "react";
 import { FiSidebar } from "react-icons/fi";
-import { decodeDatabaseName } from "@/devtools/utils/databaseNames";
+import { useDatabases } from "@/devtools/contexts/DatabaseRefreshContext";
 import { databaseService } from "@/devtools/services/databaseService";
 import { useQueryHistory } from "@/devtools/hooks/useQueryHistory";
 import { HistorySidebar } from "./HistorySidebar";
@@ -43,11 +47,28 @@ export const QueryTab = ({
   onClearRef,
   onToggleHistoryRef,
 }: QueryTabProps) => {
-  const params = useParams<{ dbname: string }>();
-  const dbname = decodeDatabaseName(params.dbname || "");
+  const { target, drafts } = useDatabases();
+  const dbname = target ? databaseFilename(target) : "";
+  const key = target ? draftKey(target) : undefined;
 
   // Editor state
-  const [sql, setSql] = useState("SELECT * FROM table_name LIMIT 100");
+  // The outlet is keyed by instance. Editing survives a disconnect but execution requires a live target.
+  const [sql, updateSql] = useState(
+    () =>
+      (key ? drafts.get(key) : undefined)
+      ?? "SELECT * FROM table_name LIMIT 100",
+  );
+  const draft = useRef(key);
+  const execution = useRef(0);
+  const setSql = useCallback(
+    (value: string) => {
+      if (draft.current) {
+        drafts.set(draft.current, value);
+      }
+      updateSql(value);
+    },
+    [drafts],
+  );
   const [results, setResults] = useState<{
     rows: Record<string, unknown>[];
     columns: string[];
@@ -66,7 +87,22 @@ export const QueryTab = ({
     addQuery,
     removeQuery,
     clearHistory,
-  } = useQueryHistory(dbname || "");
+  } = useQueryHistory(dbname);
+
+  useEffect(() => {
+    if (!key) {
+      ++execution.current;
+      setResults(null);
+      setError(null);
+      setIsLoading(false);
+    } else if (!draft.current) {
+      draft.current = key;
+      const saved = drafts.get(key);
+      if (saved !== undefined) {
+        updateSql(saved);
+      }
+    }
+  }, [key, drafts]);
 
   /**
    * Execute SQL query
@@ -77,15 +113,19 @@ export const QueryTab = ({
    * 4. Update results or error state
    */
   const handleExecute = useCallback(async () => {
-    if (!dbname) {
+    if (!target || isLoading) {
       return;
     }
 
+    const current = ++execution.current;
     setIsLoading(true);
     setError(null);
 
     try {
-      const response = await databaseService.execSQL(dbname, sql);
+      const response = await databaseService.execSQL(target, sql);
+      if (response.stale || current !== execution.current) {
+        return;
+      }
 
       if (response.success && response.data) {
         // For SELECT queries, we'd use queryTableData instead
@@ -98,18 +138,22 @@ export const QueryTab = ({
         setError(response.error ?? "Query execution failed");
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (current === execution.current) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
     } finally {
-      setIsLoading(false);
+      if (current === execution.current) {
+        setIsLoading(false);
+      }
     }
-  }, [dbname, sql, addQuery]);
+  }, [target, dbname, sql, isLoading, addQuery]);
 
   /**
    * Clear SQL editor
    */
   const handleClear = useCallback(() => {
     setSql("");
-  }, []);
+  }, [setSql]);
 
   /**
    * Toggle history sidebar
@@ -135,30 +179,6 @@ export const QueryTab = ({
     handleToggleHistory,
   ]);
 
-  /**
-   * Focus textarea on mount (for keyboard shortcuts)
-   */
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-
-  /**
-   * Auto-focus textarea when query tab becomes active
-   */
-  useEffect(() => {
-    // Small delay to ensure DOM is ready
-    const timer = setTimeout(() => {
-      textareaRef.current?.focus();
-    }, 100);
-    return () => clearTimeout(timer);
-  }, []);
-
-  if (!dbname) {
-    return (
-      <div className="p-4 text-sm text-secondary-500">
-        No database selected.
-      </div>
-    );
-  }
-
   return (
     <div className="flex h-full">
       {/* History Sidebar */}
@@ -178,7 +198,10 @@ export const QueryTab = ({
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col h-full">
         {/* Header with history toggle */}
-        <div className="px-4 py-2 bg-white flex items-center flex-row-reverse">
+        <div className="px-4 py-2 bg-white flex items-center justify-between">
+          <span className="truncate text-sm text-secondary-700">
+            {target ? databaseLabel(target) : "SQL draft"}
+          </span>
           <button
             type="button"
             onClick={handleToggleHistory}
@@ -200,7 +223,13 @@ export const QueryTab = ({
           </p>
 
           <textarea
-            ref={textareaRef}
+            autoFocus
+            onKeyDown={(event) => {
+              if (event.ctrlKey && event.key === "Enter") {
+                event.preventDefault();
+                void handleExecute();
+              }
+            }}
             value={sql}
             onChange={(e) => setSql(e.target.value)}
             className="flex-1 w-full p-3 font-mono text-sm border border-secondary-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary-500 resize-none"
@@ -214,7 +243,7 @@ export const QueryTab = ({
           >
             <button
               onClick={handleExecute}
-              disabled={isLoading}
+              disabled={!target || isLoading}
               className="px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-md hover:bg-primary-700 disabled:bg-secondary-400 disabled:cursor-not-allowed"
               type="button"
             >

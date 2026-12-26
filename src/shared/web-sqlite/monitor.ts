@@ -1,301 +1,168 @@
-/**
- * WebSqlite Monitor
- *
- * @remarks
- * Monitors window.__web_sqlite for availability and database changes.
- * Notifies listeners when databases are opened, closed, or when the API is first detected.
- * Manages log subscriptions for real-time log streaming (F-018).
- */
+import type { DBInterface } from "../../types/DB";
+import type { WebSqliteNamespace } from "../../types/global";
+import type { PageMessage } from "../messages";
 
-import { crossWorldChannel } from "@/shared/messaging/channel";
-import {
-  DATABASE_LIST_MESSAGE,
-  ICON_STATE_MESSAGE,
-  LOG_ENTRY_MESSAGE,
-} from "@/shared/messages";
+// Keep this MAIN script self-contained so page CSP cannot block a dynamic import.
+const resolverKey = Symbol.for("web-sqlite-devtools.resolve");
+const signals = [
+  "web-sqlite:ready",
+  "web-sqlite:opened",
+  "web-sqlite:closed",
+  "web-sqlite-devtools:inspect",
+];
 
-/**
- * Current state of web-sqlite-js databases
- */
-export interface WebSqliteState {
-  /** List of database names */
-  databases: string[];
-  /** Whether any databases are open */
-  hasDatabase: boolean;
+const instanceIds = new WeakMap<DBInterface, string>();
+function identify(db: DBInterface): string {
+  let id = instanceIds.get(db);
+  if (!id) {
+    id = crypto.getRandomValues(new Uint32Array(4)).join("-");
+    instanceIds.set(db, id);
+  }
+  return id;
 }
 
-/**
- * Listener function type
- */
-export type WebSqliteChangeListener = (state: WebSqliteState) => void;
-
-/**
- * Log subscription map (F-018)
- *
- * @remarks
- * Maps database name to unsubscribe function for log streaming.
- */
-const logSubscriptions = new Map<string, () => void>();
-
-/**
- * Get frame type for logging
- */
-function getFrameType(): string {
-  return window !== window.top ? "iframe" : "top";
+function readPage() {
+  const snapshot = window.sqlite;
+  // Ignore unrelated globals. The library publishes a frozen null-prototype dictionary.
+  if (
+    snapshot
+    && Object.getPrototypeOf(snapshot) === null
+    && Object.isFrozen(snapshot)
+  ) {
+    return { entries: Object.entries(snapshot), legacy: undefined };
+  }
+  const legacy = window.__web_sqlite;
+  if (legacy?.databases && typeof legacy.databases === "object") {
+    const entries = Object.entries(legacy.databases).map(
+      ([filename, record]): [string, DBInterface] => [
+        filename.replace(/\.sqlite3$/, ""),
+        record.db,
+      ],
+    );
+    return { entries, legacy };
+  }
+  return undefined;
 }
 
-/**
- * Get current database list from window.__web_sqlite
- */
-function getDatabases(): string[] {
-  const webSqlite = window.__web_sqlite;
-  return webSqlite?.databases ? Object.keys(webSqlite.databases) : [];
-}
-
-/**
- * Send database list to background service worker
- */
-function sendDatabaseUpdate(databases: string[]): void {
-  crossWorldChannel.send(DATABASE_LIST_MESSAGE, { databases });
-  crossWorldChannel.send(ICON_STATE_MESSAGE, {
-    hasDatabase: databases.length > 0,
-  });
-
-  const frameInfo = window !== window.top ? " (iframe)" : " (top-level)";
-  console.log(
-    `[Content Script] Sent database list: ${databases.length} databases${frameInfo}`,
-    databases,
+function report(message: PageMessage): void {
+  const detail = JSON.stringify(message, (_, value) =>
+    typeof value === "bigint" ? String(value) : value,
+  );
+  window.dispatchEvent(
+    new CustomEvent("web-sqlite-devtools:report", { detail }),
   );
 }
 
-/**
- * Subscribe to logs for a specific database (F-018)
- *
- * @param dbname - Database name to subscribe to
- * @param dbRecord - DatabaseRecord from window.__web_sqlite.databases[dbname]
- *
- * @remarks
- * The dbRecord is a DatabaseRecord wrapper containing the actual DBInterface
- * at the `.db` property. This function unwraps it to access the onLog method.
- *
- * @example
- * ```ts
- * const webSqlite = window.__web_sqlite;
- * if (webSqlite?.databases) {
- *   for (const [dbname, dbRecord] of Object.entries(webSqlite.databases)) {
- *     subscribeToLogs(dbname, dbRecord);
- *   }
- * }
- * ```
- */
-export function subscribeToLogs(dbname: string, dbRecord: unknown): void {
-  // Unsubscribe if already subscribed (handle rapid open/close cycles)
-  const existingUnsub = logSubscriptions.get(dbname);
-  if (existingUnsub) {
-    existingUnsub();
-    logSubscriptions.delete(dbname);
-  }
+type Observation = {
+  db: DBInterface;
+  instanceId: string;
+  unsubscribe: () => void;
+};
 
-  // DatabaseRecord has .db property containing the actual DBInterface
-  const record = dbRecord as {
-    db?: {
-      onLog?: (
-        callback: (entry: { level: string; data: unknown }) => void,
-      ) => () => void;
-    };
-  };
-
-  // Check if db has onLog method
-  const db = record.db;
-  if (typeof db?.onLog !== "function") {
-    console.warn(
-      `[Content Script] Database ${dbname} does not support log streaming`,
-    );
-    return;
-  }
-
-  // Subscribe to logs
-  const unsubscribe = db.onLog((entry) => {
-    // Enrich log entry with database identification
-    const enrichedEntry = {
-      database: dbname,
-      level: entry.level,
-      message: entry.data,
-      timestamp: Date.now(),
-    };
-
-    // Send via CrossWorldChannel to relay script
-    crossWorldChannel.send(LOG_ENTRY_MESSAGE, enrichedEntry);
-  });
-
-  // Store unsubscribe function
-  logSubscriptions.set(dbname, unsubscribe);
-
-  console.log(`[Content Script] Subscribed to logs for database: ${dbname}`);
-}
-
-/**
- * Unsubscribe from logs for all databases (F-018)
- *
- * @remarks
- * Called on component unmount or when all databases are closed.
- *
- * @example
- * ```ts
- * // In useEffect cleanup
- * return () => {
- *   unsubscribeAllLogs();
- * };
- * ```
- */
-export function unsubscribeAllLogs(): void {
-  for (const [dbname, unsubscribe] of logSubscriptions) {
-    unsubscribe();
-    console.log(
-      `[Content Script] Unsubscribed from logs for database: ${dbname}`,
-    );
-  }
-  logSubscriptions.clear();
-}
-
-/**
- * Update log subscriptions when database list changes (F-018)
- *
- * @param currentDatabases - Current database names
- *
- * @remarks
- * - Subscribe to new databases
- * - Unsubscribe from closed databases
- * - Handle rapid open/close cycles (unsubscribe before subscribe)
- *
- * @example
- * ```ts
- * monitorWebSqlite(({ databases }) => {
- *   sendDatabaseUpdate(databases);
- *   updateLogSubscriptions(databases);
- * });
- * ```
- */
-export function updateLogSubscriptions(currentDatabases: string[]): void {
-  const webSqlite = window.__web_sqlite;
-  if (!webSqlite?.databases) {
-    unsubscribeAllLogs();
-    return;
-  }
-
-  const subscribedDbs = new Set(logSubscriptions.keys());
-  const currentDbs = new Set(currentDatabases);
-
-  // Unsubscribe from closed databases
-  for (const dbname of subscribedDbs) {
-    if (!currentDbs.has(dbname)) {
-      const unsubscribe = logSubscriptions.get(dbname);
-      if (unsubscribe) {
-        unsubscribe();
-        logSubscriptions.delete(dbname);
-        console.log(
-          `[Content Script] Unsubscribed from closed database: ${dbname}`,
-        );
-      }
-    }
-  }
-
-  // Subscribe to newly opened databases
-  for (const dbname of currentDatabases) {
-    if (!subscribedDbs.has(dbname)) {
-      const db = webSqlite.databases[dbname];
-      if (db) {
-        subscribeToLogs(dbname, db);
-      }
-    }
-  }
-}
-
-/**
- * Monitor window.__web_sqlite and notify on changes
- *
- * @param listener - Function to call when databases change
- * @returns Cleanup function to stop monitoring
- *
- * @example
- * ```ts
- * const cleanup = monitorWebSqlite(({ databases, hasDatabase }) => {
- *   console.log('Databases:', databases);
- * });
- *
- * // Later: cleanup();
- * ```
- */
-export function monitorWebSqlite(
-  listener: WebSqliteChangeListener,
-): () => void {
-  const notify = () => {
-    const databases = getDatabases();
-    listener({ databases, hasDatabase: databases.length > 0 });
-  };
-
-  // Check if web-sqlite-js is already available
-  if (typeof window.__web_sqlite !== "undefined") {
-    console.log(
-      `[Content Script] web-sqlite-js API detected (frame: ${getFrameType()})`,
-    );
-    console.log("[Content Script] Available databases:", getDatabases());
-    notify();
-  } else {
-    console.log(
-      `[Content Script] web-sqlite-js API not found - watching for it to be set (frame: ${getFrameType()})`,
-    );
-
-    // Watch for window.__web_sqlite to be set
-    let webSqliteHasBeenSet = false;
-
-    Object.defineProperty(window, "__web_sqlite", {
-      configurable: true,
-      set(value) {
-        // @ts-ignore - setting the underlying property
-        this._web_sqlite = value;
-        if (!webSqliteHasBeenSet) {
-          webSqliteHasBeenSet = true;
-          console.log(
-            "[Content Script] web-sqlite-js API was set - sending database list",
-          );
-          notify();
-        }
-      },
-      get() {
-        // @ts-ignore - getting the underlying property
-        return this._web_sqlite;
-      },
-    });
-  }
-
-  // Subscribe to database change events
-  const webSqlite = window.__web_sqlite;
-  if (webSqlite?.onDatabaseChange) {
-    webSqlite.onDatabaseChange(notify);
-  }
-
-  // Return cleanup function
-  return () => {
-    unsubscribeAllLogs();
-    console.log("[Content Script] Unmounting (page unloading)");
-  };
-}
-
-/**
- * Monitor web-sqlite-js and automatically send updates to background
- *
- * @returns Cleanup function to stop monitoring
- *
- * @example
- * ```ts
- * // In content script
- * const cleanup = monitorAndNotifyBackground();
- * ```
- */
 export function monitorAndNotifyBackground(): () => void {
-  return monitorWebSqlite(({ databases }) => {
-    sendDatabaseUpdate(databases);
-    updateLogSubscriptions(databases);
-  });
+  const active = new Map<string, Observation>();
+  let legacy: WebSqliteNamespace | undefined;
+  let unsubscribeLegacy: (() => void) | undefined;
+
+  // executeScript runs outside this closure. Recheck the live reference before each operation.
+  function resolve(name: string, id: string) {
+    const observed = active.get(name);
+    if (observed?.instanceId !== id) {
+      return undefined;
+    }
+    return readPage()?.entries.find(
+      ([key, db]) => key === name && db === observed.db,
+    )?.[1];
+  }
+
+  function reconcile(entries: Map<string, DBInterface>) {
+    for (const [name, old] of active) {
+      if (entries.get(name) !== old.db) {
+        active.delete(name);
+        old.unsubscribe();
+      }
+    }
+    for (const [name, db] of entries) {
+      if (active.has(name)) {
+        continue;
+      }
+      const instanceId = identify(db);
+      const unsubscribe = db.onLog(({ level, data }) => {
+        if (active.get(name)?.db === db) {
+          try {
+            report({
+              type: "log-entry",
+              name,
+              instanceId,
+              level,
+              message: data,
+              timestamp: Date.now(),
+            });
+          } catch {
+            // A cyclic log payload must not interrupt application SQL.
+          }
+        }
+      });
+      active.set(name, { db, instanceId, unsubscribe });
+    }
+  }
+
+  function sync() {
+    try {
+      const page = readPage();
+      if (legacy !== page?.legacy) {
+        unsubscribeLegacy?.();
+        legacy = page?.legacy;
+        unsubscribeLegacy = legacy?.onDatabaseChange?.(sync);
+      }
+      const entries = new Map(page?.entries);
+      for (const db of entries.values()) {
+        if (
+          typeof db?.query !== "function"
+          || typeof db.exec !== "function"
+          || typeof db.onLog !== "function"
+        ) {
+          throw new Error("Incompatible Web SQLite connection");
+        }
+      }
+      reconcile(entries);
+      if (active.size && Reflect.get(window, resolverKey) !== resolve) {
+        Object.defineProperty(window, resolverKey, {
+          value: resolve,
+          configurable: true,
+        });
+      }
+      report({
+        type: "snapshot",
+        status: !page ? "absent" : active.size ? "connected" : "ready",
+        databases: Array.from(active, ([name, { instanceId }]) => ({
+          name,
+          instanceId,
+        })),
+      });
+    } catch (error) {
+      reconcile(new Map());
+      report({
+        type: "snapshot",
+        status: "error",
+        error: String(error),
+        databases: [],
+      });
+    }
+  }
+
+  for (const signal of signals) {
+    window.addEventListener(signal, sync);
+  }
+  sync();
+  return () => {
+    for (const signal of signals) {
+      window.removeEventListener(signal, sync);
+    }
+    if (Reflect.get(window, resolverKey) === resolve) {
+      Reflect.deleteProperty(window, resolverKey);
+    }
+    unsubscribeLegacy?.();
+    reconcile(new Map());
+  };
 }

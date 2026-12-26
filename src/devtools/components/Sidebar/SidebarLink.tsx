@@ -47,7 +47,7 @@ export const SidebarLink = ({
         isCollapsed ? "justify-center px-0" : ""
       }`}
       style={style}
-      title={isCollapsed ? label : undefined}
+      title={label}
     >
       {icon && <SidebarIcon icon={icon} />}
 

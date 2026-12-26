@@ -1,3 +1,4 @@
+import { useDatabases } from "@/devtools/contexts/DatabaseRefreshContext";
 import { databaseService } from "@/devtools/services/databaseService";
 import { useInspectedWindowRequest } from "@/devtools/hooks/useInspectedWindowRequest";
 
@@ -29,13 +30,14 @@ export const TableList = ({
   selectedTable,
   onSelect,
 }: TableListProps) => {
+  const { target } = useDatabases();
   const {
     data: tables,
     isLoading,
     error,
     reload,
   } = useInspectedWindowRequest<string[]>(
-    () => databaseService.getTableList(dbname),
+    () => databaseService.getTableList(target),
     [dbname],
     [],
   );

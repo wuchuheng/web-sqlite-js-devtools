@@ -1,0 +1,97 @@
+import { strict as assert } from "node:assert";
+import { tabState } from "../src/background/iconState";
+import { INSPECT, REPORT, readReport } from "../src/shared/messaging/channel";
+import { monitorAndNotifyBackground } from "../src/shared/web-sqlite/monitor";
+import type { PageLog, PageSnapshot } from "../src/shared/messages";
+import type { LogEntry } from "../src/types/DB";
+
+const page = new EventTarget();
+Object.assign(globalThis, { window: page });
+const snapshots: PageSnapshot[] = [];
+const logs: PageLog[] = [];
+page.addEventListener(REPORT, (event) => {
+  const message = readReport(event);
+  if (message?.type === "snapshot") {
+    snapshots.push(message);
+  } else if (message) {
+    logs.push(message);
+  }
+});
+
+function connection() {
+  const callbacks = new Set<(entry: LogEntry) => void>();
+  return {
+    callbacks,
+    query() {},
+    exec() {},
+    onLog(callback: (entry: LogEntry) => void) {
+      callbacks.add(callback);
+      return () => callbacks.delete(callback);
+    },
+  };
+}
+function snapshot(entries: Record<string, unknown>, event: string) {
+  const sqlite = Object.freeze(Object.assign(Object.create(null), entries));
+  Object.assign(page, { sqlite });
+  page.dispatchEvent(new Event(event));
+}
+const last = () => snapshots[snapshots.length - 1];
+const symbol = Symbol.for("web-sqlite-devtools.resolve");
+const stop = monitorAndNotifyBackground();
+assert.equal(last().status, "absent");
+assert.equal(Reflect.get(page, symbol), undefined);
+snapshot({}, "web-sqlite:ready");
+assert.equal(last().status, "ready");
+const first = connection();
+snapshot({ ["__proto__"]: first }, "web-sqlite:opened");
+const { name, instanceId } = last().databases[0];
+assert.equal(name, "__proto__");
+assert.equal(Reflect.get(page, symbol)(name, instanceId), first);
+page.dispatchEvent(new Event(INSPECT));
+assert.equal(first.callbacks.size, 1);
+first.callbacks.forEach((fn) => fn({ level: "info", data: 3n }));
+assert.equal(logs[0].message, "3");
+assert.equal(logs[0].instanceId, instanceId);
+
+const top = { documentId: "A", frameId: 0, snapshot: last() };
+snapshot({}, "web-sqlite:closed");
+assert.equal(first.callbacks.size, 0);
+const empty = { documentId: "B", frameId: 1, snapshot: last() };
+assert.equal(tabState(2, [top, empty]).databases[0].documentId, "A");
+const replacement = connection();
+snapshot({ [name]: replacement }, "web-sqlite:opened");
+assert.equal(Reflect.get(page, symbol)(name, instanceId), undefined);
+assert.notEqual(last().databases[0].instanceId, instanceId);
+stop();
+assert.equal(replacement.callbacks.size, 0);
+assert.equal(Reflect.get(page, symbol), undefined);
+
+let legacyAttached = false;
+Object.assign(page, {
+  sqlite: { unrelated: true },
+  __web_sqlite: {
+    databases: { "foo.sqlite3.sqlite3": { db: first } },
+    onDatabaseChange() {
+      legacyAttached = true;
+      return () => {
+        legacyAttached = false;
+      };
+    },
+  },
+});
+const detach = monitorAndNotifyBackground();
+assert.equal(last().databases[0].name, "foo.sqlite3");
+assert.equal(legacyAttached, true);
+snapshot({ "foo.sqlite3": first, "": replacement }, "web-sqlite:ready");
+assert.equal(last().databases[1].name, "");
+assert.equal(
+  Reflect.get(page, symbol)("", last().databases[1].instanceId),
+  replacement,
+);
+assert.equal(legacyAttached, false);
+assert.equal(first.callbacks.size, 1);
+assert.equal(last().databases[0].name, "foo.sqlite3");
+detach();
+assert.equal(first.callbacks.size, 0);
+assert.equal(readReport(new CustomEvent(REPORT, { detail: "{" })), undefined);
+console.log("Discovery checks passed");

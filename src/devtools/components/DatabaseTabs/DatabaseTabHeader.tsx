@@ -1,10 +1,11 @@
-import { NavLink, Outlet, useParams } from "react-router-dom";
+import { NavLink, Outlet, useParams, useMatch, Link } from "react-router-dom";
 import { CiViewTable } from "react-icons/ci";
 import { BsFiletypeSql } from "react-icons/bs";
 import { IoTimeOutline } from "react-icons/io5";
 import { MdOutlineQueryBuilder } from "react-icons/md";
 import { FaSeedling } from "react-icons/fa6";
 import { FaInfoCircle } from "react-icons/fa";
+import { useDatabases } from "@/devtools/contexts/DatabaseRefreshContext";
 import { PageHeader } from "../Shared";
 
 /**
@@ -36,7 +37,7 @@ const DATABASE_TABS: DatabaseTab[] = [
  * DatabaseTabHeader Props
  */
 interface DatabaseTabHeaderProps {
-  dbname: string;
+  targetId: string;
 }
 
 /**
@@ -46,13 +47,13 @@ interface DatabaseTabHeaderProps {
  * Renders 6 tabs: Tables, Query, Log, Migration, Seed, About
  * Uses NavLink for active state styling
  */
-export const DatabaseTabHeader = ({ dbname }: DatabaseTabHeaderProps) => {
+export const DatabaseTabHeader = ({ targetId }: DatabaseTabHeaderProps) => {
   return (
     <PageHeader className="flex bg-white">
       {DATABASE_TABS.map((tab) => (
         <NavLink
           key={tab.path}
-          to={`/openedDB/${dbname}/${tab.path}`}
+          to={`/openedDB/${targetId}/${tab.path}`}
           end={tab.path === "tables" ? false : undefined}
           className={({ isActive }) =>
             `flex items-center gap-2 px-6 py-3 text-sm font-medium border-b-2 transition-colors ${
@@ -76,25 +77,38 @@ export const DatabaseTabHeader = ({ dbname }: DatabaseTabHeaderProps) => {
  * @remarks
  * - Renders tab header with 6 tabs
  * - Uses Outlet for nested route rendering
- * - Redirects /openedDB/:dbname to /openedDB/:dbname/tables
+ * - Redirects /openedDB/:targetId to /openedDB/:targetId/tables
  *
  * @returns JSX.Element - Database tabs layout
  */
 export const DatabaseTabs = () => {
-  const params = useParams<{ dbname: string }>();
-  const dbname = params.dbname || "";
-
-  if (!dbname) {
-    return (
-      <div className="p-4 text-sm text-gray-500">No database selected.</div>
-    );
-  }
+  const { targetId } = useParams();
+  const { target, unavailable, error, retry, state } = useDatabases();
+  const editing = useMatch("/openedDB/:targetId/query");
 
   return (
     <div className="flex flex-col h-full">
-      <DatabaseTabHeader dbname={dbname} />
+      {target && targetId && <DatabaseTabHeader targetId={targetId} />}
+      {!target && (
+        <div
+          role="status"
+          className="px-4 py-3 bg-amber-50 text-amber-900 text-sm"
+        >
+          {error || unavailable || "Connecting to the inspected page…"}
+          {state && (
+            <Link className="ml-2 underline" to="/openedDB">
+              Open databases
+            </Link>
+          )}
+          {(error || state?.status === "detached") && (
+            <button type="button" className="ml-2 underline" onClick={retry}>
+              Retry
+            </button>
+          )}
+        </div>
+      )}
       <div className="flex-1 overflow-auto">
-        <Outlet />
+        {(target || editing) && <Outlet key={targetId} />}
       </div>
     </div>
   );

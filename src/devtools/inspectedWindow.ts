@@ -24,7 +24,6 @@ export {
 import {
   databaseService,
   type ServiceResponse,
-  type DatabaseSummary,
 } from "./services/databaseService";
 
 /**
@@ -33,17 +32,12 @@ import {
 export type InspectedWindowResponse<T> = ServiceResponse<T>;
 
 /**
- * @deprecated Use {@link databaseService.getDatabases} instead
- */
-export const getDatabasesFromInspectedWindow = databaseService.getDatabases;
-
-/**
  * @deprecated Use {@link databaseService.getTableList} instead
  */
 export const getTableListFromInspectedWindow = databaseService.getTableList;
 
 // Type re-exports for backward compatibility
-export type { ServiceResponse, DatabaseSummary };
+export type { ServiceResponse };
 
 // ============================================================================
 // DIRECT EXPORTS

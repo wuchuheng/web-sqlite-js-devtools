@@ -1,22 +1,21 @@
+import { databaseLabel } from "@/devtools/utils/databaseNames";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useParams } from "react-router-dom";
 import { useLogStreaming } from "@/devtools/hooks/useLogStreaming";
-import { decodeDatabaseName } from "@/devtools/utils/databaseNames";
+import { useDatabases } from "@/devtools/contexts/DatabaseRefreshContext";
 import { LogList } from "./LogList";
 import { LogFilter } from "./LogFilter";
 
 /**
- * Log view component for /openedDB/:dbname/logs route (F-018: updated to use useLogStreaming)
+ * Log view component for /openedDB/:targetId/logs route (F-018: updated to use useLogStreaming)
  *
  * @remarks
  * Displays real-time log entries for a database with filtering by level.
- * Uses chrome.runtime.onMessage for automatic log streaming.
  * Auto-scrolls to bottom when bottom guard is visible.
  *
  * @returns JSX.Element - Log view layout
  */
 export const LogView = () => {
-  const params = useParams<{ dbname: string }>();
+  const { target } = useDatabases();
   const [levelFilter, setLevelFilter] = useState<
     "all" | "info" | "debug" | "error" | "warn"
   >("all");
@@ -28,18 +27,7 @@ export const LogView = () => {
   // State to track if bottom guard is visible
   const [isBottomGuardVisible, setIsBottomGuardVisible] = useState(true);
 
-  /**
-   * Decode dbname from route params
-   */
-  const dbname = useMemo(() => {
-    const rawName = params.dbname || "";
-    return decodeDatabaseName(rawName);
-  }, [params.dbname]);
-
-  /**
-   * Real-time log streaming via chrome.runtime.onMessage (F-018)
-   */
-  const { logs, isLoading } = useLogStreaming(dbname || "");
+  const { logs, isLoading } = useLogStreaming(target);
 
   /**
    * Handle level filter change
@@ -83,9 +71,9 @@ export const LogView = () => {
       scrollContainerRef.current.scrollTop =
         scrollContainerRef.current.scrollHeight;
     }
-  }, [logs.length, isBottomGuardVisible]);
+  }, [logs, isBottomGuardVisible]);
 
-  if (!dbname) {
+  if (!target) {
     return (
       <div className="p-4 text-sm text-gray-500">No database specified.</div>
     );
@@ -98,7 +86,7 @@ export const LogView = () => {
         <div className="flex items-center gap-2">
           <h2 className="text-lg font-semibold text-gray-700">Logs</h2>
           <span className="text-gray-400">/</span>
-          <span className="text-blue-600">{dbname}</span>
+          <span className="text-blue-600">{databaseLabel(target)}</span>
           {!isLoading && (
             <span className="ml-auto flex items-center gap-1 text-xs text-green-600">
               <span className="relative flex h-2 w-2">

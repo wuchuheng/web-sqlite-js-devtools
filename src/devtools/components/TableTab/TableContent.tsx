@@ -1,3 +1,4 @@
+import { useDatabases } from "@/devtools/contexts/DatabaseRefreshContext";
 import { useCallback, useMemo, useState } from "react";
 import { databaseService } from "@/devtools/services/databaseService";
 import { useInspectedWindowRequest } from "@/devtools/hooks/useInspectedWindowRequest";
@@ -28,6 +29,7 @@ interface TableContentProps {
 }
 
 export const TableContent = ({ dbname, tableName }: TableContentProps) => {
+  const { target } = useDatabases();
   const [page, setPage] = useState(0);
   const [limit, setLimit] = useState(50);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -38,7 +40,7 @@ export const TableContent = ({ dbname, tableName }: TableContentProps) => {
     isLoading: schemaLoading,
     error: schemaError,
   } = useInspectedWindowRequest(
-    () => databaseService.getTableSchema(dbname, tableName),
+    () => databaseService.getTableSchema(target, tableName),
     [dbname, tableName],
     null,
   );
@@ -55,7 +57,7 @@ export const TableContent = ({ dbname, tableName }: TableContentProps) => {
     error: dataError,
     reload: _reloadData,
   } = useInspectedWindowRequest(
-    () => databaseService.queryTableData(dbname, sql, limit, page * limit),
+    () => databaseService.queryTableData(target, sql, limit, page * limit),
     [dbname, sql, limit, page, refreshKey],
     null,
   );

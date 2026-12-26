@@ -1,114 +1,73 @@
-/**
- * Cross-World Messaging Channel
- *
- * @remarks
- * Provides a clean abstraction for MAIN world → ISOLATED world communication.
- * MAIN world can access page JavaScript (window.__web_sqlite).
- * ISOLATED world can access chrome.* APIs.
- *
- * Pattern:
- * - MAIN world: channel.send(messageType, data)
- * - ISOLATED world: channel.listen(messageType, handler)
- */
+import type { Instance, PageMessage, PageLog } from "../messages";
 
-/**
- * Message types for cross-world communication
- */
-export type MessageType = string;
+// Only strings cross the DOM boundary. Never forward page-supplied routing data.
+export const REPORT = "web-sqlite-devtools:report";
+export const INSPECT = "web-sqlite-devtools:inspect";
 
-/**
- * Message handler function type
- */
-export type MessageHandler<T = unknown> = (data: T) => void;
-
-/**
- * Internal message structure
- */
-interface InternalMessage {
-  type: MessageType;
-  data: unknown;
+function isInstance(value: unknown): value is Instance {
+  return (
+    !!value
+    && typeof value === "object"
+    && "name" in value
+    && typeof value.name === "string"
+    && "instanceId" in value
+    && typeof value.instanceId === "string"
+    && value.instanceId.length > 0
+  );
 }
 
-/**
- * Channel for MAIN world → ISOLATED world communication
- */
-export class CrossWorldChannel {
-  private readonly handlers = new Map<MessageType, Set<MessageHandler>>();
-
-  /**
-   * Send a message from MAIN world to ISOLATED world
-   *
-   * @param type - Message type identifier
-   * @param data - Message payload
-   */
-  send<T = unknown>(type: MessageType, data: T): void {
-    const message: InternalMessage = { type, data };
-    window.postMessage(message, "*");
+export function readReport(event: Event): PageMessage | undefined {
+  if (!(event instanceof CustomEvent) || typeof event.detail !== "string") {
+    return undefined;
   }
 
-  /**
-   * Listen for messages from MAIN world (ISOLATED world only)
-   *
-   * @param type - Message type to listen for
-   * @param handler - Function to call when message is received
-   * @returns Unsubscribe function
-   */
-  listen<T = unknown>(
-    type: MessageType,
-    handler: MessageHandler<T>,
-  ): () => void {
-    const typedHandler = handler as MessageHandler<unknown>;
-    if (!this.handlers.has(type)) {
-      this.handlers.set(type, new Set());
-    }
-    this.handlers.get(type)!.add(typedHandler);
-
-    // Return unsubscribe function
-    return () => {
-      const handlers = this.handlers.get(type);
-      if (handlers) {
-        handlers.delete(typedHandler);
-      }
+  let message;
+  try {
+    message = JSON.parse(event.detail);
+  } catch {
+    return undefined;
+  }
+  if (
+    message?.type === "snapshot"
+    && Array.isArray(message.databases)
+    && message.databases.every(isInstance)
+    && ["ready", "absent", "connected", "error"].includes(message.status)
+    && (message.status === "connected"
+      ? message.databases.length > 0
+      : message.databases.length === 0)
+    && (message.error === undefined || typeof message.error === "string")
+  ) {
+    return {
+      type: "snapshot",
+      status: message.status,
+      error: message.error,
+      databases: message.databases.map(({ name, instanceId }: Instance) => ({
+        name,
+        instanceId,
+      })),
     };
   }
-
-  /**
-   * Start the message listener (call once in ISOLATED world)
-   */
-  start(): void {
-    window.addEventListener("message", this.handleMessage);
+  if (
+    message?.type === "log-entry"
+    && ["info", "warn", "debug", "error"].includes(message.level)
+    && Number.isFinite(message.timestamp)
+    && isInstance(message)
+  ) {
+    const {
+      name,
+      instanceId,
+      level,
+      timestamp,
+      message: data,
+    } = message as PageLog;
+    return {
+      type: "log-entry",
+      name,
+      instanceId,
+      level,
+      timestamp,
+      message: data,
+    };
   }
-
-  /**
-   * Stop the message listener
-   */
-  stop(): void {
-    window.removeEventListener("message", this.handleMessage);
-  }
-
-  /**
-   * Internal message handler
-   */
-  private handleMessage = (event: MessageEvent): void => {
-    // Only accept messages from same window
-    if (event.source !== window) {
-      return;
-    }
-
-    const message = event.data as InternalMessage | undefined;
-    if (!message?.type) {
-      return;
-    }
-
-    // Forward to registered handlers
-    const handlers = this.handlers.get(message.type);
-    if (handlers) {
-      handlers.forEach((handler) => handler(message.data));
-    }
-  };
+  return undefined;
 }
-
-/**
- * Singleton channel instance for MAIN → ISOLATED communication
- */
-export const crossWorldChannel = new CrossWorldChannel();

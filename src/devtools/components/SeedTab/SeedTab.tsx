@@ -1,6 +1,5 @@
-import { useParams } from "react-router-dom";
 import { useState } from "react";
-import { decodeDatabaseName } from "@/devtools/utils/databaseNames";
+import { useDatabases } from "@/devtools/contexts/DatabaseRefreshContext";
 import { databaseService } from "@/devtools/services/databaseService";
 import { useInspectedWindowRequest } from "@/devtools/hooks/useInspectedWindowRequest";
 
@@ -17,8 +16,7 @@ import { useInspectedWindowRequest } from "@/devtools/hooks/useInspectedWindowRe
  * @returns JSX.Element - Seed tab layout
  */
 export const SeedTab = () => {
-  const params = useParams<{ dbname: string }>();
-  const dbname = decodeDatabaseName(params.dbname || "");
+  const { target } = useDatabases();
 
   const [version, setVersion] = useState("1.0.0-dev");
   const [seedSQL, setSeedSQL] = useState("-- Seed SQL here\nINSERT INTO ...");
@@ -32,13 +30,13 @@ export const SeedTab = () => {
     isLoading: versionLoading,
     reload: reloadVersion,
   } = useInspectedWindowRequest(
-    () => databaseService.getDbVersion(dbname),
-    [dbname],
+    () => databaseService.getDbVersion(target),
+    [target?.instanceId],
     null,
   );
 
   const handleTestSeed = async () => {
-    if (!dbname) {
+    if (!target) {
       return;
     }
 
@@ -48,19 +46,22 @@ export const SeedTab = () => {
 
     try {
       const response = await databaseService.devRelease(
-        dbname,
+        target,
         version,
         undefined, // No migration SQL for seed tab
         seedSQL,
       );
 
+      if (response.stale) {
+        return;
+      }
       if (response.success && response.data) {
         setResult(`Seed tested in dev version: ${response.data.devVersion}`);
 
         // Auto-rollback after test (as per requirement)
         setTimeout(async () => {
           const rollbackResponse = await databaseService.devRollback(
-            dbname,
+            target,
             version,
           );
           if (rollbackResponse.success) {
@@ -77,7 +78,7 @@ export const SeedTab = () => {
     }
   };
 
-  if (!dbname) {
+  if (!target) {
     return (
       <div className="p-4 text-sm text-secondary-500">
         No database selected.

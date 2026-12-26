@@ -1,99 +1,93 @@
-/**
- * Shared message identifiers for runtime messaging.
- */
-export const ICON_STATE_MESSAGE = "icon-state";
-export const DATABASE_LIST_MESSAGE = "database-list";
+/** Only serializable identifiers cross worlds. Chrome supplies all document IDs. */
+export type Instance = { name: string; instanceId: string };
+export type DatabaseTarget = Instance & {
+  tabId: number;
+  frameId: number;
+  documentId: string;
+};
+
 export const LOG_ENTRY_MESSAGE = "log-entry";
-export const LOG_ENTRY_SOURCE = "web-sqlite-devtools";
-export const GET_TAB_DATABASE_STATUS = "get-tab-database-status";
-export const DATABASE_STATUS_CHANGED = "database-status-changed";
-
-/**
- * Log level types from web-sqlite-js
- */
 export type LogLevel = "info" | "debug" | "error" | "warn";
-
-/**
- * Enriched log entry message (F-018)
- *
- * @remarks
- * Contains database identification for filtering in DevTools panel.
- * Forwarded from content script → background → DevTools panel.
- */
-export interface LogEntryMessage {
+export type PageLog = Instance & {
   type: typeof LOG_ENTRY_MESSAGE;
-  /** Database name that generated this log */
-  database: string;
-  /** Log level */
   level: LogLevel;
-  /** Log message content (can be any JSON-serializable type) */
   message: unknown;
-  /** Unix timestamp in milliseconds */
   timestamp: number;
-}
+};
+export type LogEntryMessage = PageLog & DatabaseTarget & { database: string };
 
-/**
- * Per-frame database entry
- */
-export interface FrameDatabases {
-  /** List of database names in this frame */
-  databases: string[];
-  /** Frame ID (undefined for top-level frame, number for iframe) */
-  frameId?: number;
-}
+export type PageSnapshot = {
+  type: "snapshot";
+  status: "absent" | "ready" | "connected" | "error";
+  error?: string;
+  databases: Instance[];
+};
+export type PageMessage = PageSnapshot | PageLog;
 
-/**
- * Message sent from content script to background worker with database list
- */
-export interface DatabaseListMessage {
-  type: typeof DATABASE_LIST_MESSAGE;
-  /** List of database names in this frame */
-  databases: string[];
-  /** Frame ID (only set for iframes) */
-  frameId?: number;
-}
+export type DocumentState = Pick<DatabaseTarget, "frameId" | "documentId">
+  & Pick<PageSnapshot, "status" | "error">;
 
-/**
- * Message sent from popup to background worker to query current tab's database status.
- *
- * @remarks
- * Used by popup component on mount to determine whether to show active or inactive icon.
- * Response is a simple boolean: true if databases exist, false otherwise.
- *
- * @example
- * ```typescript
- * chrome.runtime.sendMessage(
- *   { type: GET_TAB_DATABASE_STATUS },
- *   (response: boolean) => {
- *     console.log("Has database:", response);
- *   }
- * );
- * ```
- */
-export interface GetTabDatabaseStatusMessage {
-  type: typeof GET_TAB_DATABASE_STATUS;
-  /** Optional tab ID to query explicitly */
-  tabId?: number;
-}
+export type TabState = {
+  tabId: number;
+  status: PageSnapshot["status"] | "detached";
+  error?: string;
+  docs: DocumentState[];
+  databases: DatabaseTarget[];
+};
 
-/**
- * Message sent from background to popup when database status changes.
- *
- * @remarks
- * Broadcasted whenever a database is opened or closed in the current tab.
- * Popup listens for this to update UI in real-time.
- *
- * @example
- * ```typescript
- * chrome.runtime.onMessage.addListener((message) => {
- *   if (message?.type === DATABASE_STATUS_CHANGED) {
- *     console.log("Status changed:", message.hasDatabase);
- *   }
- * });
- * ```
- */
-export interface DatabaseStatusChangedMessage {
-  type: typeof DATABASE_STATUS_CHANGED;
-  /** True if databases now exist, false if no databases */
-  hasDatabase: boolean;
+export const RELAY_PORT = "web-sqlite:document";
+export const PANEL_PORT = "web-sqlite:tab:";
+export const REQUEST_SNAPSHOT = "web-sqlite:request-snapshot";
+export const DOCUMENT_AVAILABLE = "web-sqlite:document-available";
+
+/** Panels and the popup share the worker's per-tab view. */
+export function subscribeToTab(
+  tabId: number,
+  onState: (state: TabState) => void,
+  onLog?: (log: LogEntryMessage) => void,
+): () => void {
+  let port: chrome.runtime.Port | undefined;
+
+  const connect = () => {
+    if (port) {
+      return;
+    }
+    const next = chrome.runtime.connect({ name: PANEL_PORT + tabId });
+    port = next;
+    next.onMessage.addListener((message: TabState | LogEntryMessage) => {
+      if (port !== next || message.tabId !== tabId) {
+        return;
+      }
+      if ("type" in message) {
+        onLog?.(message);
+      } else {
+        onState(message);
+      }
+    });
+    next.onDisconnect.addListener(() => {
+      if (port === next) {
+        port = undefined;
+        onState({ tabId, status: "detached", docs: [], databases: [] });
+      }
+    });
+  };
+
+  const onAvailable = (message: { type?: string; tabId?: number }) => {
+    if (message?.type === DOCUMENT_AVAILABLE && message.tabId === tabId) {
+      connect();
+    }
+  };
+
+  chrome.runtime.onMessage.addListener(onAvailable);
+  window.addEventListener("focus", connect);
+  window.addEventListener("pageshow", connect);
+  connect();
+  return () => {
+    chrome.runtime.onMessage.removeListener(onAvailable);
+    window.removeEventListener("focus", connect);
+    window.removeEventListener("pageshow", connect);
+    const current = port;
+    port = undefined;
+    current?.disconnect();
+  };
 }

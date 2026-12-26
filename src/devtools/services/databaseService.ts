@@ -1,35 +1,23 @@
-/**
- * Database Service
- *
- * @remarks
- * Business logic layer for interacting with window.__web_sqlite.
- * This layer contains only domain logic - no Chrome API concerns.
- * Uses the bridge layer for execution in the inspected page.
- */
-
-import { inspectedWindowBridge } from "../bridge/inspectedWindow";
+import {
+  inspectedWindowBridge,
+  StaleDocumentError,
+} from "../bridge/inspectedWindow";
 import type {
   DBInterface,
-  DatabaseRecord as DBRecord,
-  LogEntry as DBLogEntry,
   ReleaseConfig,
+  SQLParams,
+  SqlValue,
 } from "../../types/DB";
-import { LOG_ENTRY_MESSAGE, LOG_ENTRY_SOURCE } from "@/shared/messages";
+import type { DatabaseTarget } from "@/shared/messages";
+import { currentSelection } from "./inspectionSession";
 
-/**
- * Standard response envelope for service operations
- */
+export type { ReleaseConfig, SQLParams, SqlValue };
+
 export type ServiceResponse<T> = {
   success: boolean;
   data?: T;
   error?: string;
-};
-
-/**
- * Database list entry
- */
-export type DatabaseSummary = {
-  name: string;
+  stale?: boolean;
 };
 
 /**
@@ -62,60 +50,12 @@ export type QueryResult = {
 };
 
 /**
- * SQL value types compatible with SQLite
- */
-export type SqlValue =
-  | null
-  | number
-  | string
-  | boolean
-  | bigint
-  | Uint8Array
-  | ArrayBuffer;
-
-/**
- * SQL parameters - positional array or named object
- */
-export type SQLParams = SqlValue[] | Record<string, SqlValue>;
-
-/**
  * Execution result from write operations
  */
 export type ExecResult = {
   lastInsertRowid: number | bigint;
   changes: number | bigint;
 };
-
-// ============================================================================
-// LOG STREAMING TYPES
-// ============================================================================
-
-// Re-export LogEntry from DB types for convenience
-export type { DBLogEntry as LogEntry };
-
-/**
- * Log subscription with callback and cleanup
- */
-export type LogSubscription = {
-  subscriptionId: string;
-  dbname: string;
-  callback: (entry: DBLogEntry) => void;
-  unsubscribe: () => void; // Unsubscribe function returned by db.onLog()
-};
-
-/**
- * Subscribe result with subscription ID
- */
-export type SubscribeResult = {
-  subscriptionId: string;
-};
-
-// ============================================================================
-// MIGRATION & VERSIONING TYPES
-// ============================================================================
-
-// Re-export ReleaseConfig from DB types for convenience
-export type { ReleaseConfig };
 
 /**
  * Dev release result with dev version identifier
@@ -168,186 +108,94 @@ export type OpfsDownloadResult = {
   filename: string; // Extracted filename
 };
 
-// ============================================================================
-// SERVICE FUNCTIONS
-// ============================================================================
+type Target = DatabaseTarget | null | undefined;
+type Command =
+  | { type: "tables" }
+  | { type: "schema"; tableName: string }
+  | { type: "rows"; sql: string; limit: number; offset: number }
+  | { type: "exec"; sql: string; params?: SQLParams }
+  | { type: "release"; config: ReleaseConfig }
+  | { type: "rollback"; version: string }
+  | { type: "version" };
 
-/**
- * Internal subscription map for cleanup
- * Maps subscriptionId to LogSubscription object
- */
-const subscriptions = new Map<string, LogSubscription>();
-
-/**
- * 1. Read window.__web_sqlite.databases
- * 2. Return database names
- * 3. Return empty list when API missing
- *
- * @returns Databases response
- */
-export const getDatabases = async (): Promise<
-  ServiceResponse<DatabaseSummary[]>
-> => {
-  return inspectedWindowBridge.execute({
-    func: () => {
-      try {
-        const ok = <T>(data: T) => ({ success: true as const, data });
-
-        const api = window.__web_sqlite;
-        const databases = api?.databases;
-
-        if (!databases) {
-          return ok([]);
-        }
-
-        const keys = Object.keys(databases);
-
-        return ok(keys.map((name) => ({ name: String(name) })));
-      } catch (error) {
-        return { success: false as const, error: String(error) };
-      }
-    },
-  });
+type Results = {
+  tables: string[];
+  schema: TableSchema;
+  rows: QueryResult;
+  exec: ExecResult;
+  release: DevReleaseResult;
+  rollback: RollbackResult;
+  version: DbVersionResult;
 };
 
-/**
- * 1. Query tables for the selected database
- * 2. Normalize table names and remove sqlite_ internals
- * 3. Return alphabetically sorted table list
- *
- * @param dbname - Database name to inspect
- * @returns Table list response
- */
-export const getTableList = async (
-  _db_name: string,
-): Promise<ServiceResponse<string[]>> => {
-  return inspectedWindowBridge.execute({
-    func: async (databaseName: string) => {
-      try {
-        const ok = <T>(data: T) => ({ success: true as const, data });
-        const fail = (message: string) => ({
-          success: false as const,
-          error: message,
-        });
+// Chrome serializes this function without its surrounding module scope.
+async function inspectDatabase(
+  target: DatabaseTarget,
+  command: Command,
+): Promise<ServiceResponse<Results[keyof Results]>> {
+  const resolve = () => {
+    const registry = window as unknown as Record<
+      symbol,
+      (name: string, id: string) => DBInterface | undefined
+    >;
+    return registry[Symbol.for("web-sqlite-devtools.resolve")]?.(
+      target.name,
+      target.instanceId,
+    );
+  };
+  const stale = {
+    success: false,
+    stale: true,
+    error: "The selected database is no longer available.",
+  };
 
-        const api = window.__web_sqlite;
-        const databases = api?.databases;
+  const db = resolve();
+  if (!db) {
+    return stale;
+  }
+  const ok = <T>(data: T) =>
+    resolve() === db ? { success: true, data } : stale;
+  const query = (sql: string, params?: SQLParams) => {
+    if (resolve() !== db) {
+      throw new Error(stale.error);
+    }
+    return db.query<Record<string, unknown>>(sql, params);
+  };
 
-        if (!databases) {
-          return fail("web-sqlite-js API not available");
-        }
-
-        const dbRecord = databases[databaseName];
-
-        if (!dbRecord) {
-          return fail(`Database not found: ${databaseName}`);
-        }
-
-        const db = dbRecord.db;
-
-        const normalize = (rows: Array<Record<string, unknown>>) => {
-          const unique = new Set<string>();
-
-          for (const row of rows) {
-            const nameValue = row.name ?? row.tbl_name;
-            if (!nameValue) {
-              continue;
-            }
-
-            const typeValue = row.type;
-            if (
-              typeof typeValue === "string"
-              && typeValue.toLowerCase() !== "table"
-            ) {
-              continue;
-            }
-
-            const name = String(nameValue);
-            if (!name.startsWith("sqlite_")) {
-              unique.add(name);
-            }
-          }
-
-          return Array.from(unique).sort((a, b) => a.localeCompare(b));
-        };
-
-        const runQuery = (sql: string) => (db as DBInterface).query(sql);
-        const pragmaSql = "PRAGMA table_list";
-        const fallbackSql =
-          "SELECT name, type FROM sqlite_master WHERE type='table'";
-
-        let rows: Array<Record<string, unknown>>;
+  try {
+    switch (command.type) {
+      case "tables": {
+        let rows: Record<string, unknown>[];
         try {
-          rows = (await runQuery(pragmaSql)) as Array<Record<string, unknown>>;
+          rows = await query("PRAGMA table_list");
         } catch {
-          rows = (await runQuery(fallbackSql)) as Array<
-            Record<string, unknown>
-          >;
+          rows = await query(
+            "SELECT name, type FROM sqlite_master WHERE type='table'",
+          );
         }
-
-        return ok(normalize(rows));
-      } catch (error) {
-        return { success: false as const, error: String(error) };
+        const tables = new Set<string>();
+        for (const row of rows) {
+          const name = String(row.name ?? row.tbl_name ?? "");
+          if (
+            typeof row.type === "string"
+            && row.type.toLowerCase() !== "table"
+          ) {
+            continue;
+          }
+          if (name && !name.startsWith("sqlite_")) {
+            tables.add(name);
+          }
+        }
+        return ok(Array.from(tables).sort((a, b) => a.localeCompare(b)));
       }
-    },
-    args: [_db_name],
-  });
-};
-
-/**
- * Get table schema including columns and DDL
- *
- * @remarks
- * 1. Validate database and access window.__web_sqlite
- * 2. Query PRAGMA table_info for column details and sqlite_master for DDL
- * 3. Return normalized schema with columns array and DDL string
- *
- * @param dbname - Database name to inspect
- * @param tableName - Table name to get schema for
- * @returns Table schema with columns and DDL
- */
-export const getTableSchema = async (
-  db_name: string,
-  tableName: string,
-): Promise<ServiceResponse<TableSchema>> => {
-  return inspectedWindowBridge.execute({
-    func: async (databaseName: string, tblName: string) => {
-      try {
-        const ok = <T>(data: T) => ({ success: true as const, data });
-        const fail = (message: string) => ({
-          success: false as const,
-          error: message,
-        });
-
-        // Helper function to escape SQL identifiers (defined inside callback)
+      case "schema": {
+        const tblName = command.tableName;
         const escapeIdentifier = (identifier: string): string => {
           return `"${identifier.replace(/"/g, '""')}"`;
         };
-
-        // Phase 1: Validate database exists
-        const api = window.__web_sqlite;
-        const databases = api?.databases;
-
-        if (!databases) {
-          return fail("web-sqlite-js API not available");
-        }
-
-        const dbRecord = databases[databaseName];
-        if (!dbRecord) {
-          return fail(`Database not found: ${databaseName}`);
-        }
-
-        const db = dbRecord.db;
-
-        // Phase 2: Query schema information
-        const queryFunc = (sql: string) =>
-          (db as DBInterface).query(sql) as Promise<
-            Array<Record<string, unknown>>
-          >;
-
         // Get column details from PRAGMA table_info
         const pragmaSql = `PRAGMA table_info(${escapeIdentifier(tblName)})`;
-        const columnRows = await queryFunc(pragmaSql);
+        const columnRows = await query(pragmaSql);
 
         // Normalize to ColumnInfo format
         const columns: ColumnInfo[] = columnRows.map(
@@ -361,19 +209,11 @@ export const getTableSchema = async (
           }),
         );
 
-        // Get DDL from sqlite_master (table names are stored without quotes)
-        const ddlRows = await queryFunc(
-          `SELECT sql FROM sqlite_master WHERE type='table' AND name = '${tblName}'`,
+        const ddlRows = await query(
+          "SELECT sql FROM sqlite_master WHERE type='table' AND name = ?",
+          [tblName],
         );
-
-        let ddl = "";
-        if (ddlRows.length > 0) {
-          const firstRow = ddlRows[0] as Record<string, unknown> | undefined;
-          if (firstRow?.sql) {
-            ddl = String(firstRow.sql);
-          }
-        }
-
+        let ddl = String(ddlRows[0]?.sql ?? "");
         // If DDL is empty, generate it from column schema
         if (!ddl) {
           const columnDefs = columns.map((col) => {
@@ -392,532 +232,138 @@ export const getTableSchema = async (
           ddl = `CREATE TABLE ${escapeIdentifier(tblName)} (\n${columnDefs.join(",\n")}\n);`;
         }
 
-        // Phase 3: Return response
         return ok({ columns, ddl });
-      } catch (error) {
-        return { success: false as const, error: String(error) };
       }
-    },
-    args: [db_name, tableName],
-  });
-};
-
-/**
- * Execute SELECT query with pagination
- *
- * @remarks
- * 1. Validate database and wrap user SQL for pagination
- * 2. Execute count query and data query with LIMIT/OFFSET
- * 3. Return rows, total count, and column names from first row
- *
- * @param dbname - Database name to query
- * @param sql - SELECT query to execute (will be wrapped for pagination)
- * @param limit - Maximum number of rows to return
- * @param offset - Number of rows to skip
- * @returns Query result with rows, total count, and column names
- */
-export const queryTableData = async (
-  db_name: string,
-  sql: string,
-  limit: number,
-  offset: number,
-): Promise<ServiceResponse<QueryResult>> => {
-  return inspectedWindowBridge.execute({
-    func: async (
-      databaseName: string,
-      userSql: string,
-      limitVal: number,
-      offsetVal: number,
-    ) => {
-      try {
-        const ok = <T>(data: T) => ({ success: true as const, data });
-        const fail = (message: string) => ({
-          success: false as const,
-          error: message,
-        });
-
-        // Phase 1: Validate database and wrap SQL
-        const api = window.__web_sqlite;
-        const databases = api?.databases;
-
-        if (!databases) {
-          return fail("web-sqlite-js API not available");
-        }
-
-        const dbRecord = databases[databaseName];
-        if (!dbRecord) {
-          return fail(`Database not found: ${databaseName}`);
-        }
-
-        const db = dbRecord.db;
-        const queryFunc = (sql: string) =>
-          (db as DBInterface).query(sql) as Promise<
-            Array<Record<string, unknown>>
-          >;
-
-        // Phase 2: Execute queries
-        // Get total count
-        const countSql = `SELECT COUNT(*) as total FROM (${userSql})`;
-        const countRows = await queryFunc(countSql);
-        const firstCountRow = countRows[0] as
-          | Record<string, unknown>
-          | undefined;
-        const total = Number(firstCountRow?.total ?? 0);
-
-        // Get paginated data
-        const dataSql = `SELECT * FROM (${userSql}) LIMIT ${limitVal} OFFSET ${offsetVal}`;
-        const rows = await queryFunc(dataSql);
-
-        // Extract column names from first row keys
-        let columns: string[] = [];
-        if (rows.length > 0) {
-          const firstRow = rows[0] as Record<string, unknown> | undefined;
-          columns = Object.keys(firstRow ?? {});
-        }
-
-        // Phase 3: Return response
+      case "rows": {
+        const { sql, limit, offset } = command;
+        const countRows = await query(`SELECT COUNT(*) as total FROM (${sql})`);
+        const total = Number(countRows[0]?.total ?? 0);
+        const rows = await query(
+          `SELECT * FROM (${sql}) LIMIT ${limit} OFFSET ${offset}`,
+        );
         return ok({
           rows: rows as Record<string, SqlValue>[],
+          columns: Object.keys(rows[0] ?? {}),
           total,
-          columns,
         });
-      } catch (error) {
-        return { success: false as const, error: String(error) };
       }
-    },
-    args: [db_name, sql, limit, offset],
-  });
-};
-
-/**
- * Execute INSERT/UPDATE/DELETE/DDL with optional parameters
- *
- * @remarks
- * 1. Validate database and access window.__web_sqlite
- * 2. Execute SQL with parameters using db.exec(sql, params)
- * 3. Return result with lastInsertRowid and changes count
- *
- * @param dbname - Database name to execute SQL on
- * @param sql - SQL statement to execute (INSERT/UPDATE/DELETE/DDL)
- * @param params - Optional parameters (positional array or named object)
- * @returns Execution result with lastInsertRowid and changes
- */
-export const execSQL = async (
-  db_name: string,
-  sql: string,
-  params?: SQLParams,
-): Promise<ServiceResponse<ExecResult>> => {
-  return inspectedWindowBridge.execute({
-    func: async (
-      databaseName: string,
-      sqlStr: string,
-      paramsVal?: SQLParams,
-    ) => {
-      try {
-        const ok = <T>(data: T) => ({ success: true as const, data });
-        const fail = (message: string) => ({
-          success: false as const,
-          error: message,
-        });
-
-        // Phase 1: Validate database exists
-        const api = window.__web_sqlite;
-        const databases = api?.databases;
-
-        if (!databases) {
-          return fail("web-sqlite-js API not available");
-        }
-
-        const dbRecord = databases[databaseName];
-        if (!dbRecord) {
-          return fail(`Database not found: ${databaseName}`);
-        }
-
-        const db = dbRecord.db;
-
-        // Phase 2: Execute SQL with parameters
-        const execFunc = (
-          sql: string,
-          params?: SqlValue[] | Record<string, SqlValue>,
-        ) => (db as DBInterface).exec(sql, params);
-
-        const result = await execFunc(sqlStr, paramsVal);
-
-        // Phase 3: Return response with proper type coercion
-        // The DBInterface returns optional properties, but ExecResult requires them
+      case "exec": {
+        const result = await db.exec(command.sql, command.params);
         return ok({
           lastInsertRowid: result.lastInsertRowid ?? 0,
           changes: result.changes ?? 0,
         });
-      } catch (error) {
-        return { success: false as const, error: String(error) };
       }
-    },
-    args: [db_name, sql, params],
-  });
-};
-
-/**
- * Subscribe to log events for a database
- *
- * @remarks
- * 1. Validate database and generate unique subscription ID
- * 2. Create subscription and register callback with db.onLog()
- * 3. Store subscription (with unsubscribe function) in internal Map
- *
- * @param dbname - Database name to subscribe to logs for
- * @param callback - Callback function to receive log entries
- * @returns Subscribe result with subscription ID
- */
-export const subscribeLogs = async (
-  db_name: string,
-  callback: (entry: DBLogEntry) => void,
-): Promise<ServiceResponse<SubscribeResult>> => {
-  // Generate subscription ID upfront
-  const subscriptionId = `sub_${Date.now()}_${Math.random()}`;
-
-  return inspectedWindowBridge
-    .execute({
-      func: (
-        databaseName: string,
-        subId: string,
-        logEntryType: string,
-        logEntrySource: string,
-      ) => {
-        try {
-          const ok = <T>(data: T) => ({ success: true as const, data });
-          const fail = (message: string) => ({
-            success: false as const,
-            error: message,
-          });
-
-          // Phase 1: Validate database exists
-          const api = window.__web_sqlite;
-          const databases = api?.databases;
-
-          if (!databases) {
-            return fail("web-sqlite-js API not available");
-          }
-
-          const dbRecord = databases[databaseName] as DBRecord | undefined;
-          if (!dbRecord?.db) {
-            return fail(`Database not found: ${databaseName}`);
-          }
-
-          const db = dbRecord.db as DBInterface;
-
-          // Phase 2: Register log callback and get unsubscribe function
-          // db.onLog returns an unsubscribe function
-          const unsubscribe = db.onLog((entry: DBLogEntry) => {
-            // Relay log entry to content script via window messaging
-            window.postMessage(
-              {
-                source: logEntrySource,
-                type: logEntryType,
-                subscriptionId: subId,
-                entry,
-              },
-              "*",
-            );
-          });
-
-          // Store unsubscribe function in window for later cleanup
-          // This is a workaround since we can't return functions from executeScript
-          (window as unknown as Record<string, unknown>)[`__unsub_${subId}`] =
-            unsubscribe;
-
-          // Phase 3: Return response
-          return ok({ subscriptionId: subId });
-        } catch (error) {
-          return { success: false as const, error: String(error) };
+      case "release":
+      case "rollback": {
+        if (!db.devTool) {
+          throw new Error("DevTool API not available on this database");
         }
-      },
-      args: [db_name, subscriptionId, LOG_ENTRY_MESSAGE, LOG_ENTRY_SOURCE],
-    })
-    .then((response) => {
-      // If subscription was successful, store it in the Map
-      if (response.success && response.data) {
-        // Note: We can't retrieve the unsubscribe function from the inspected page
-        // So we'll store a placeholder that will call back to the inspected page
-        const subscription: LogSubscription = {
-          subscriptionId: response.data.subscriptionId,
-          dbname: db_name,
-          callback,
-          unsubscribe: () => {
-            // This will be replaced in unsubscribeLogs with actual cleanup
-            void inspectedWindowBridge.execute({
-              func: (subId: string) => {
-                const unsub = (window as unknown as Record<string, unknown>)[
-                  `__unsub_${subId}`
-                ] as (() => void) | undefined;
-                if (typeof unsub === "function") {
-                  unsub();
-                  delete (window as unknown as Record<string, unknown>)[
-                    `__unsub_${subId}`
-                  ];
-                }
-              },
-              args: [response.data.subscriptionId],
-            });
-          },
-        };
-        subscriptions.set(response.data.subscriptionId, subscription);
+        if (command.type === "rollback") {
+          await db.devTool.rollback(command.version);
+          return ok({ currentVersion: command.version });
+        }
+        await db.devTool.release(command.config);
+        return ok({
+          devVersion: `${target.name}-dev-${command.config.version}`,
+        });
       }
-      return response;
-    });
-};
-
-/**
- * Unsubscribe from log events
- *
- * @remarks
- * 1. Look up subscription from internal Map
- * 2. Call stored unsubscribe function (which calls back to inspected page)
- * 3. Remove subscription from internal Map
- *
- * @param subscriptionId - Subscription ID to unsubscribe
- * @returns Service response (void on success)
- */
-export const unsubscribeLogs = async (
-  subscriptionId: string,
-): Promise<ServiceResponse<void>> => {
-  // Phase 1: Look up subscription
-  const subscription = subscriptions.get(subscriptionId);
-  if (!subscription) {
-    return {
-      success: false,
-      error: `Subscription not found: ${subscriptionId}`,
-    };
-  }
-
-  try {
-    // Phase 2: Call unsubscribe function
-    subscription.unsubscribe();
-
-    // Phase 3: Remove from Map and return success
-    subscriptions.delete(subscriptionId);
-    return { success: true };
+      case "version": {
+        try {
+          const [row] = await query("PRAGMA user_version");
+          const value = Number(row?.user_version ?? 0);
+          if (value > 0) {
+            const major = Math.floor(value / 1000000);
+            const minor = Math.floor((value % 1000000) / 1000);
+            return ok({ version: `${major}.${minor}.${value % 1000}` });
+          }
+        } catch {
+          // Older versions may only have migration metadata.
+        }
+        const record = Object.values(window.__web_sqlite?.databases ?? {}).find(
+          (entry) => entry.db === db,
+        );
+        const versions = Array.from(record?.migrationSQL?.keys() ?? []);
+        versions.sort((a, b) =>
+          b.localeCompare(a, undefined, { numeric: true }),
+        );
+        return ok({ version: versions[0] ?? "0.0.0" });
+      }
+      default:
+        throw new Error("Unknown database operation.");
+    }
   } catch (error) {
-    return { success: false, error: String(error) };
+    return resolve() !== db ? stale : { success: false, error: String(error) };
   }
-};
+}
 
-/**
- * Create dev release with migration and seed SQL
- *
- * @remarks
- * 1. Validate database exists
- * 2. Create dev release using db.devTool.release()
- * 3. Return response with dev version identifier
- *
- * @param dbname - Database name to create dev release for
- * @param version - Semantic version for the dev release (e.g., "1.2.3-dev")
- * @param migrationSQL - Optional migration SQL to apply
- * @param seedSQL - Optional seed SQL to apply after migration
- * @returns Dev release result with dev version identifier
- */
-export const devRelease = async (
-  db_name: string,
+async function request<C extends Command>(
+  target: Target,
+  command: C,
+): Promise<ServiceResponse<Results[C["type"]]>> {
+  const selection = currentSelection(target);
+  const stale = {
+    success: false,
+    stale: true,
+    error: "The selected database is no longer available.",
+  };
+  if (!selection) {
+    return stale;
+  }
+  try {
+    const reply = await inspectedWindowBridge.execute({
+      options: { database: selection },
+      func: inspectDatabase,
+      args: [selection, command],
+    });
+    if (selection !== currentSelection(target)) {
+      return stale;
+    }
+    return reply as ServiceResponse<Results[C["type"]]>;
+  } catch (error) {
+    return error instanceof StaleDocumentError
+      || selection !== currentSelection(target)
+      ? stale
+      : { success: false, error: String(error) };
+  }
+}
+
+export const getTableList = (target: Target) =>
+  request(target, { type: "tables" });
+
+export const getTableSchema = (target: Target, tableName: string) =>
+  request(target, { type: "schema", tableName });
+
+export const queryTableData = (
+  target: Target,
+  sql: string,
+  limit: number,
+  offset: number,
+) => request(target, { type: "rows", sql, limit, offset });
+
+export const execSQL = (target: Target, sql: string, params?: SQLParams) =>
+  request(target, { type: "exec", sql, ...(params && { params }) });
+
+export const devRelease = (
+  target: Target,
   version: string,
   migrationSQL?: string,
   seedSQL?: string,
-): Promise<ServiceResponse<DevReleaseResult>> => {
-  return inspectedWindowBridge.execute({
-    func: async (
-      databaseName: string,
-      versionStr: string,
-      migrationSql?: string,
-      seedSql?: string,
-    ) => {
-      try {
-        const ok = <T>(data: T) => ({ success: true as const, data });
-        const fail = (message: string) => ({
-          success: false as const,
-          error: message,
-        });
-
-        // Phase 1: Validate database exists
-        const api = window.__web_sqlite;
-        const databases = api?.databases;
-
-        if (!databases) {
-          return fail("web-sqlite-js API not available");
-        }
-
-        const dbRecord = databases[databaseName] as DBRecord | undefined;
-        if (!dbRecord?.db) {
-          return fail(`Database not found: ${databaseName}`);
-        }
-
-        const db = dbRecord.db as DBInterface;
-
-        // Phase 2: Create dev release using db.devTool.release()
-        if (!db.devTool) {
-          return fail("DevTool API not available on this database");
-        }
-
-        // Build ReleaseConfig object
-        const config: ReleaseConfig = {
-          version: versionStr,
-          migrationSQL: migrationSql ?? "",
-          seedSQL: seedSql,
-        };
-
-        await db.devTool.release(config);
-
-        // Generate dev version identifier
-        const devVersion = `${databaseName}-dev-${versionStr}`;
-
-        // Phase 3: Return response
-        return ok({ devVersion });
-      } catch (error) {
-        return { success: false as const, error: String(error) };
-      }
+) =>
+  request(target, {
+    type: "release",
+    config: {
+      version,
+      migrationSQL: migrationSQL ?? "",
+      ...(seedSQL !== undefined && { seedSQL }),
     },
-    args: [db_name, version, migrationSQL, seedSQL],
   });
-};
 
-/**
- * Rollback dev version to specific version
- *
- * @remarks
- * 1. Validate database exists
- * 2. Rollback using db.devTool.rollback()
- * 3. Return response with current version
- *
- * @param dbname - Database name to rollback
- * @param toVersion - Target version to rollback to
- * @returns Rollback result with current version
- */
-export const devRollback = async (
-  db_name: string,
-  toVersion: string,
-): Promise<ServiceResponse<RollbackResult>> => {
-  return inspectedWindowBridge.execute({
-    func: async (databaseName: string, targetVersion: string) => {
-      try {
-        const ok = <T>(data: T) => ({ success: true as const, data });
-        const fail = (message: string) => ({
-          success: false as const,
-          error: message,
-        });
+export const devRollback = (target: Target, version: string) =>
+  request(target, { type: "rollback", version });
 
-        // Phase 1: Validate database exists
-        const api = window.__web_sqlite;
-        const databases = api?.databases;
-
-        if (!databases) {
-          return fail("web-sqlite-js API not available");
-        }
-
-        const dbRecord = databases[databaseName] as DBRecord | undefined;
-        if (!dbRecord?.db) {
-          return fail(`Database not found: ${databaseName}`);
-        }
-
-        const db = dbRecord.db as DBInterface;
-
-        // Phase 2: Rollback using db.devTool.rollback()
-        if (!db.devTool) {
-          return fail("DevTool API not available on this database");
-        }
-
-        await db.devTool.rollback(targetVersion);
-
-        // Phase 3: Return response with current version
-        return ok({ currentVersion: targetVersion });
-      } catch (error) {
-        return { success: false as const, error: String(error) };
-      }
-    },
-    args: [db_name, toVersion],
-  });
-};
-
-/**
- * Get current database version
- *
- * @remarks
- * 1. Validate database exists
- * 2. Query version (PRAGMA user_version or DatabaseRecord maps)
- * 3. Return response with version (or "0.0.0" if not set)
- *
- * @param dbname - Database name to get version for
- * @returns Database version result
- */
-export const getDbVersion = async (
-  _db_name: string,
-): Promise<ServiceResponse<DbVersionResult>> => {
-  return inspectedWindowBridge.execute({
-    func: async (databaseName: string) => {
-      try {
-        const ok = <T>(data: T) => ({ success: true as const, data });
-        const fail = (message: string) => ({
-          success: false as const,
-          error: message,
-        });
-
-        // Phase 1: Validate database exists
-        const api = window.__web_sqlite;
-        const databases = api?.databases;
-
-        if (!databases) {
-          return fail("web-sqlite-js API not available");
-        }
-
-        const dbRecord = databases[databaseName] as DBRecord | undefined;
-        if (!dbRecord?.db) {
-          return fail(`Database not found: ${databaseName}`);
-        }
-
-        const db = dbRecord.db as DBInterface;
-
-        // Phase 2: Query version
-        // Try PRAGMA user_version first (SQLite built-in)
-        const queryFunc = (sql: string) =>
-          (db as DBInterface).query(sql) as Promise<
-            Array<Record<string, unknown>>
-          >;
-
-        try {
-          const pragmaRows = await queryFunc("PRAGMA user_version");
-          const firstRow = pragmaRows[0] as Record<string, unknown> | undefined;
-          const userVersion = Number(firstRow?.user_version ?? 0);
-
-          // If user_version is set, convert to semantic version format
-          if (userVersion > 0) {
-            // Convert integer to semantic version (e.g., 100 -> "1.0.0")
-            const major = Math.floor(userVersion / 1000000);
-            const minor = Math.floor((userVersion % 1000000) / 1000);
-            const patch = userVersion % 1000;
-            return ok({ version: `${major}.${minor}.${patch}` });
-          }
-        } catch {
-          // PRAGMA user_version failed, continue to fallback
-        }
-
-        // Fallback: Check DatabaseRecord for version info via migrationSQL Map keys
-        if (dbRecord.migrationSQL && dbRecord.migrationSQL.size > 0) {
-          // Get the highest version from migrationSQL Map
-          const versions = Array.from(dbRecord.migrationSQL.keys());
-          versions.sort((a, b) =>
-            b.localeCompare(a, undefined, { numeric: true }),
-          );
-          if (versions.length > 0) {
-            return ok({ version: versions[0] });
-          }
-        }
-
-        // No version found, return default
-        return ok({ version: "0.0.0" });
-      } catch (error) {
-        return { success: false as const, error: String(error) };
-      }
-    },
-    args: [_db_name],
-  });
-};
+export const getDbVersion = (target: Target) =>
+  request(target, { type: "version" });
 
 /**
  * List OPFS files with lazy loading
@@ -1529,13 +975,10 @@ export const getFileContent = async (
  * Database service API
  */
 export const databaseService = Object.freeze({
-  getDatabases,
   getTableList,
   getTableSchema,
   queryTableData,
   execSQL,
-  subscribeLogs,
-  unsubscribeLogs,
   devRelease,
   devRollback,
   getDbVersion,

@@ -1,5 +1,5 @@
-import { useParams } from "react-router-dom";
-import { decodeDatabaseName } from "@/devtools/utils/databaseNames";
+import { databaseFilename } from "@/devtools/utils/databaseNames";
+import { useDatabases } from "@/devtools/contexts/DatabaseRefreshContext";
 import { databaseService } from "@/devtools/services/databaseService";
 import { useInspectedWindowRequest } from "@/devtools/hooks/useInspectedWindowRequest";
 
@@ -13,8 +13,7 @@ import { useInspectedWindowRequest } from "@/devtools/hooks/useInspectedWindowRe
  * @returns JSX.Element - About tab layout
  */
 export const AboutTab = () => {
-  const params = useParams<{ dbname: string }>();
-  const dbname = decodeDatabaseName(params.dbname || "");
+  const { target } = useDatabases();
 
   // Fetch database version
   const {
@@ -22,22 +21,22 @@ export const AboutTab = () => {
     isLoading: versionLoading,
     error: versionError,
   } = useInspectedWindowRequest(
-    () => databaseService.getDbVersion(dbname),
-    [dbname],
+    () => databaseService.getDbVersion(target),
+    [target?.instanceId],
     null,
   );
 
   // Fetch table list
   const { data: tables, isLoading: tablesLoading } = useInspectedWindowRequest(
-    () => databaseService.getTableList(dbname),
-    [dbname],
+    () => databaseService.getTableList(target),
+    [target?.instanceId],
     [],
   );
 
   // Calculate total row counts (simplified - would need to query each table)
   const totalRowEstimate = tables?.length ?? 0;
 
-  if (!dbname) {
+  if (!target) {
     return (
       <div className="p-4 text-sm text-gray-500">No database selected.</div>
     );
@@ -53,7 +52,9 @@ export const AboutTab = () => {
             <h4 className="text-sm font-medium text-gray-500 uppercase tracking-wide mb-2">
               Database Name
             </h4>
-            <p className="text-lg font-semibold text-gray-900">{dbname}</p>
+            <p className="text-lg font-semibold text-gray-900">
+              {target.name || ".sqlite3"}
+            </p>
           </div>
 
           {/* Version Information */}
@@ -130,7 +131,7 @@ export const AboutTab = () => {
                 Database is stored in Origin Private File System (OPFS).
               </p>
               <p className="text-xs text-gray-500 mt-2">
-                File path: /sqlite/{dbname}
+                File path: /sqlite/{databaseFilename(target)}
               </p>
             </div>
           </div>

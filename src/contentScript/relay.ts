@@ -1,59 +1,81 @@
-/**
- * Content Script Relay (ISOLATED World)
- *
- * @remarks
- * Runs in ISOLATED world where chrome.* APIs are available.
- * Listens for messages from MAIN world via CrossWorldChannel
- * and forwards them to the background service worker.
- */
-
-import { crossWorldChannel } from "@/shared/messaging/channel";
 import {
-  DATABASE_LIST_MESSAGE,
-  ICON_STATE_MESSAGE,
-  LOG_ENTRY_MESSAGE,
-} from "@/shared/messages";
+  RELAY_PORT,
+  REQUEST_SNAPSHOT,
+  type PageMessage,
+} from "../shared/messages";
+import { INSPECT, REPORT, readReport } from "../shared/messaging/channel";
 
-// Start listening for messages from MAIN world
-crossWorldChannel.start();
+let port: chrome.runtime.Port | undefined;
+let attached = true;
+let receivedSnapshot = false;
 
-// Database list messages → background worker
-crossWorldChannel.listen(
-  DATABASE_LIST_MESSAGE,
-  (data: { databases: string[] }) => {
-    chrome.runtime.sendMessage({
-      type: DATABASE_LIST_MESSAGE,
-      databases: data.databases,
+function connect() {
+  const next = chrome.runtime.connect({ name: RELAY_PORT });
+  next.onDisconnect.addListener(() => {
+    if (port === next) {
+      port = undefined;
+    }
+  });
+  port = next;
+  return next;
+}
+
+function forward(message: PageMessage) {
+  if (!port && message.type === "log-entry") {
+    // After suspension the worker needs the document's identity before the first log.
+    refresh();
+  }
+  (port ?? connect()).postMessage(message);
+}
+
+function refresh() {
+  receivedSnapshot = false;
+  window.dispatchEvent(new Event(INSPECT));
+  // DOM dispatch is synchronous, so missing MAIN access is distinguishable from an empty list.
+  if (!receivedSnapshot) {
+    forward({
+      type: "snapshot",
+      status: "error",
+      databases: [],
+      error: "Cannot reach the Web SQLite page observer.",
     });
-  },
-);
+  }
+}
 
-// Icon state messages → background worker
-crossWorldChannel.listen(
-  ICON_STATE_MESSAGE,
-  (data: { hasDatabase: boolean }) => {
-    chrome.runtime.sendMessage({
-      type: ICON_STATE_MESSAGE,
-      hasDatabase: data.hasDatabase,
-    });
-  },
-);
+window.addEventListener(REPORT, (event) => {
+  if (!attached || !chrome.runtime?.id) {
+    return;
+  }
+  const message = readReport(event);
+  if (message) {
+    if (message.type === "snapshot") {
+      receivedSnapshot = true;
+    }
+    forward(message);
+  }
+});
 
-// Log entry messages → background worker (F-018: enriched format)
-crossWorldChannel.listen(
-  LOG_ENTRY_MESSAGE,
-  (data: {
-    database: string;
-    level: string;
-    message: unknown;
-    timestamp: number;
-  }) => {
-    chrome.runtime.sendMessage({
-      type: LOG_ENTRY_MESSAGE,
-      database: data.database,
-      level: data.level,
-      message: data.message,
-      timestamp: data.timestamp,
-    });
-  },
-);
+chrome.runtime.onMessage.addListener((message, _sender, respond) => {
+  if (message?.type === REQUEST_SNAPSHOT && attached) {
+    refresh();
+    respond(true);
+  }
+});
+
+window.addEventListener("pagehide", () => {
+  attached = false;
+  if (port) {
+    port.disconnect();
+    port = undefined;
+  } else if (chrome.runtime?.id) {
+    // A suspended worker has already dropped this Port. Restore the remaining frames.
+    void chrome.runtime.sendMessage({ type: REQUEST_SNAPSHOT }).catch(() => {});
+  }
+});
+window.addEventListener("pageshow", () => {
+  if (!attached) {
+    attached = true;
+    refresh();
+  }
+});
+refresh();

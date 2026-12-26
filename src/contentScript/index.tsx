@@ -1,16 +1,9 @@
-import App from "./App";
-import styles from "./style.css?inline";
-import { mountAnchoredUI } from "../utils/anchor-mounter";
-import React from "react";
+import { monitorAndNotifyBackground } from "../shared/web-sqlite/monitor";
 
-/**
- * Content script entry point
- * Called by @crxjs/vite-plugin loader when content script is injected
- */
-void mountAnchoredUI({
-  anchor: async () => [document.body],
-  mountType: { type: "overlay" },
-  component: () => React.createElement(App),
-  style: styles,
-  hostId: "extension-content-root",
+let stop = monitorAndNotifyBackground();
+window.addEventListener("pagehide", () => stop());
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted) {
+    stop = monitorAndNotifyBackground();
+  }
 });

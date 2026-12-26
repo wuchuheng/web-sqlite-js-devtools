@@ -1,3 +1,4 @@
+import { useDatabases } from "@/devtools/contexts/DatabaseRefreshContext";
 import { Outlet, useParams, useNavigate, useLocation } from "react-router-dom";
 import {
   useMemo,
@@ -55,24 +56,16 @@ export const useOpenedTabs = (): OpenedTabsContextValue => {
  * @remarks
  * - Renders 25% table list sidebar + 75% content area
  * - Uses Outlet for nested :tableName route
- * - Table selection changes route to /openedDB/:dbname/tables/:tableName
+ * - Table selection changes route to /openedDB/:targetId/tables/:tableName
  * - Manages opened tabs state (F-005) via context for child components
  *
  * @returns JSX.Element - Tables tab layout
  */
 export const TablesTab = () => {
-  const params = useParams<{ dbname: string }>();
+  const { target } = useDatabases();
+  const { targetId = "" } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
-
-  const rawDbname = params.dbname || "";
-  const dbname = useMemo(() => {
-    try {
-      return decodeURIComponent(rawDbname);
-    } catch {
-      return rawDbname;
-    }
-  }, [rawDbname]);
 
   // ============================================
   // Opened Tabs State Management (F-005)
@@ -118,11 +111,11 @@ export const TablesTab = () => {
    */
   const handleOpenTable = useCallback(
     (tableName: string) => {
-      const newTab: TableTab = { dbname, tableName };
+      const newTab: TableTab = { dbname: targetId, tableName };
 
       // 1. Check if table already in openedTabs (avoid duplicates)
       const exists = openedTabs.some(
-        (t) => t.dbname === dbname && t.tableName === tableName,
+        (t) => t.dbname === targetId && t.tableName === tableName,
       );
 
       // 2. Add to openedTabs if not already there
@@ -134,9 +127,9 @@ export const TablesTab = () => {
       setActiveTab(newTab);
 
       // 4. Navigate to table
-      navigate(`/openedDB/${rawDbname}/tables/${tableName}`);
+      navigate(`/openedDB/${targetId}/tables/${encodeURIComponent(tableName)}`);
     },
-    [dbname, openedTabs, rawDbname, navigate],
+    [openedTabs, targetId, navigate],
   );
 
   /**
@@ -151,7 +144,7 @@ export const TablesTab = () => {
     (tab: TableTab) => {
       setActiveTab(tab);
       navigate(
-        `/openedDB${tab.dbname ? "/" + encodeURIComponent(tab.dbname) : ""}/tables/${tab.tableName}`,
+        `/openedDB/${tab.dbname}/tables/${encodeURIComponent(tab.tableName)}`,
       );
     },
     [navigate],
@@ -189,17 +182,19 @@ export const TablesTab = () => {
           const nextTab =
             filtered[closedIndex] || filtered[filtered.length - 1];
           setActiveTab(nextTab);
-          navigate(`/openedDB/${rawDbname}/tables/${nextTab.tableName}`);
+          navigate(
+            `/openedDB/${targetId}/tables/${encodeURIComponent(nextTab.tableName)}`,
+          );
         } else {
           // No tabs left - navigate to parent and clear active tab
           setActiveTab(null);
-          navigate(`/openedDB/${rawDbname}/tables`);
+          navigate(`/openedDB/${targetId}/tables`);
         }
 
         return filtered;
       });
     },
-    [rawDbname, navigate],
+    [targetId, navigate],
   );
 
   // Context value for child components
@@ -222,21 +217,16 @@ export const TablesTab = () => {
     error,
     reload,
   } = useInspectedWindowRequest<string[]>(
-    () => databaseService.getTableList(dbname),
-    [dbname],
+    () => databaseService.getTableList(target),
+    [targetId],
     [],
   );
 
   // Check if we're currently on a specific table route
-  // TablesTab is rendered for /openedDB/:dbname/tables and its nested routes
+  // TablesTab is rendered for /openedDB/:targetId/tables and its nested routes
   // If there's an additional path segment after /tables, we have a table selection
   const hasTableSelection =
     location.pathname.match(/\/tables\/[^/]+$/) !== null;
-
-  // Build table link
-  const _getTableLink = (tableName: string) => {
-    return `/openedDB/${rawDbname}/tables/${tableName}`;
-  };
 
   // Get active table from path
   const activeTable = useMemo(() => {
@@ -249,7 +239,7 @@ export const TablesTab = () => {
       ? "bg-primary-50 text-primary-600"
       : "text-secondary-700 hover:bg-secondary-100";
 
-  if (!dbname) {
+  if (!target) {
     return (
       <div className="p-4 text-sm text-secondary-500">
         No database selected.

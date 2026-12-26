@@ -25,6 +25,7 @@
     "preview": "vite preview",
     "format": "prettier --write '**/*.{tsx,ts,json,css,scss,md}'",
     "typecheck": "tsc --noEmit",
+    "test:discovery": "tsx --test scripts/check-discovery.ts scripts/panel-selection.test.ts src/devtools/services/databaseService.test.ts",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "zip": "npm run build && node src/zip.js",
