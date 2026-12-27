@@ -9,6 +9,7 @@ import {
   type OpfsScope,
 } from "@/devtools/services/databaseService";
 import { DatabasePreview } from "../OPFSBrowser/DatabasePreview";
+import { CreatedAt, useCreationTimes } from "../CreatedAt";
 import { DevelopmentTools } from "./DevelopmentTools";
 import { UpgradeNotice } from "./UpgradeNotice";
 import { VersionDetails } from "./VersionDetails";
@@ -31,6 +32,11 @@ export const MigrationTab = () => {
     null,
     { enabled: !!target },
   );
+  const scope =
+    target && storage.data && !storage.error
+      ? { ...storage.data, target }
+      : null;
+  const times = useCreationTimes(scope);
   const [inspected, setInspected] = useState<string>();
   const [preview, setPreview] = useState<{ scope: OpfsScope; path: string }>();
   const [showTools, setShowTools] = useState(false);
@@ -63,12 +69,12 @@ export const MigrationTab = () => {
     entries.length > 0 && versionLabel(entries[0], 0) === "Default";
   const total = hasBase ? entries.length - 1 : entries.length;
   const ready = !history.isLoading && !history.error;
-  const scope = storage.data && { ...storage.data, target };
   const file =
     selected && scope ? versionFile(selected, scope.metadataFile) : undefined;
   const reload = () => {
     void history.reload();
     void storage.reload();
+    void times.reload();
   };
 
   return (
@@ -157,6 +163,9 @@ export const MigrationTab = () => {
             <VersionDetails
               entries={entries}
               selected={selected}
+              created={
+                scope && <CreatedAt times={times} version={selected.version} />
+              }
               file={file}
               storageError={storage.error}
               preview={

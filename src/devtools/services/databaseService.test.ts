@@ -19,6 +19,8 @@ import {
   downloadOpfsFile,
   exportCurrent,
   getDatabaseOverview,
+  getDatabaseSummary,
+  activeVersion,
   getFileContent,
   getReleases,
   getTableList,
@@ -270,6 +272,17 @@ test("only the selected document and live instance receive commands, replies and
       }
       const nested = (await getStorage(target)).data;
       ok(nested);
+      selectTarget();
+      const summary = await getDatabaseSummary(target);
+      deepStrictEqual(summary.data, {
+        ...nested,
+        size: nested.activeFile.length,
+      });
+      equal(activeVersion(nested.activeFile), "1.1.0");
+      ok((await getStorage(target)).stale);
+      ok((await execSQL(target, "not selected")).stale);
+      ok((await getDatabaseSummary({ ...target, instanceId: "closed" })).stale);
+      selectTarget(target);
       const scope = { ...nested, target };
       const path = `${name}/versions`;
       deepStrictEqual(

@@ -141,6 +141,7 @@ type Command =
   | { type: "objects" }
   | { type: "overview"; includeObjects: boolean }
   | { type: "storage" }
+  | { type: "summary" }
   | { type: "completions" }
   | { type: "console"; sql: string }
   | { type: "info"; requireSeedPreview?: boolean }
@@ -169,6 +170,7 @@ type Results = {
     activeFile: string;
     metadataFile: "metadata.sqlite3" | "release.sqlite3";
   };
+  summary: Results["storage"] & { size?: number };
   completions: Record<string, string[]>;
   console: ConsoleResult;
   info: DatabaseInfo;
@@ -272,6 +274,7 @@ async function inspectDatabase(
           truncated: result.length > 10000,
         });
       }
+      case "summary":
       case "storage": {
         const [main] = await query(
           "SELECT file FROM pragma_database_list WHERE name = 'main'",
@@ -282,6 +285,7 @@ async function inspectDatabase(
         const [directory, first, second] = parts;
         const versionFile =
           /^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}(?:\.dev)?\.sqlite3$/;
+        let storage: Results["storage"];
         // Inspect the actual main file. A short database name itself can end in .sqlite3.
         if (
           parts.length === 3
@@ -292,28 +296,41 @@ async function inspectDatabase(
           && first === "versions"
           && versionFile.test(second)
         ) {
-          return ok({
+          storage = {
             directory,
             activeFile: `versions/${second}`,
             metadataFile: "metadata.sqlite3",
-          });
+          };
         }
         // Published 2.3.1 and 2.4.0-beta.0 use a flat directory with a suffix.
-        if (
+        else if (
           parts.length === 2
           && directory.endsWith(".sqlite3")
           && directory.slice(0, -".sqlite3".length).trim() === target.name
           && (first === "default.sqlite3" || versionFile.test(first))
         ) {
-          return ok({
+          storage = {
             directory,
             activeFile: first,
             metadataFile: "release.sqlite3",
-          });
+          };
+        } else {
+          throw new Error(
+            "The active database has no Web SQLite directory in OPFS.",
+          );
         }
-        throw new Error(
-          "The active database has no Web SQLite directory in OPFS.",
-        );
+        if (command.type === "summary") {
+          try {
+            const root = await navigator.storage.getDirectory();
+            const base = await root.getDirectoryHandle(directory);
+            const dir = second ? await base.getDirectoryHandle(first) : base;
+            const handle = await dir.getFileHandle(second ?? first);
+            return ok({ ...storage, size: (await handle.getFile()).size });
+          } catch {
+            // A locked file can still report its version.
+          }
+        }
+        return ok(storage);
       }
       case "overview":
       case "objects": {
@@ -524,8 +541,8 @@ async function request<C extends Command>(
   command: C,
 ): Promise<ServiceResponse<Results[C["type"]]>> {
   // Only the read-only navigator can inspect a sibling before it is selected.
-  const selection =
-    command.type === "overview" ? target : currentSelection(target);
+  const browsing = command.type === "overview" || command.type === "summary";
+  const selection = browsing ? target : currentSelection(target);
   const stale = {
     success: false,
     stale: true,
@@ -554,7 +571,7 @@ async function request<C extends Command>(
         }),
       ],
     });
-    if (command.type !== "overview" && selection !== currentSelection(target)) {
+    if (!browsing && selection !== currentSelection(target)) {
       return stale;
     }
     if (!reply.success || !reply.data) {
@@ -584,7 +601,7 @@ async function request<C extends Command>(
     return { success: true, data };
   } catch (error) {
     return error instanceof StaleDocumentError
-      || (command.type !== "overview" && selection !== currentSelection(target))
+      || (!browsing && selection !== currentSelection(target))
       ? stale
       : { success: false, error: String(error) };
   }
@@ -656,6 +673,9 @@ export type OpfsScope = Results["storage"] & { target: DatabaseTarget };
 
 export const getStorage = (target: Target) =>
   request(target, { type: "storage" });
+
+export const getDatabaseSummary = (target: DatabaseTarget) =>
+  request(target, { type: "summary" });
 
 export function inScope(scope: OpfsScope, path: string) {
   return (
@@ -874,16 +894,19 @@ export const getOpfsFiles = async (
 export const downloadOpfsFile = (scope: OpfsScope, path: string) =>
   saveFile(scope, path);
 
+export const activeVersion = (activeFile: string) =>
+  activeFile
+    .split("/")
+    .at(-1)!
+    .replace(/(?:\.dev)?\.sqlite3$/, "");
+
 export async function exportCurrent(target: DatabaseTarget) {
   const storage = await getStorage(target);
   if (!storage.data) {
     return { success: false, error: storage.error };
   }
   const { directory, activeFile } = storage.data;
-  const version = activeFile
-    .split("/")
-    .at(-1)!
-    .replace(/(?:\.dev)?\.sqlite3$/, "");
+  const version = activeVersion(activeFile);
   const name = target.name.replace(/[\\/:*?"<>|\p{Cc}]/gu, "_");
   return saveFile(
     { ...storage.data, target },

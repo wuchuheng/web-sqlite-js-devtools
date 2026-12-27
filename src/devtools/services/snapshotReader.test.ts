@@ -2,6 +2,35 @@ import { deepEqual, equal, throws } from "node:assert/strict";
 import { test } from "node:test";
 import init from "@sqlite.org/sqlite-wasm";
 import { createReader } from "./snapshotReader";
+import { readCreationTimes } from "./fileSnapshot";
+
+test("creation times come from each version even across a snapshot page boundary", async () => {
+  const sqlite = await init();
+  const db = new sqlite.oo1.DB(":memory:", "c");
+  db.exec(`CREATE TABLE release(id INTEGER PRIMARY KEY, version TEXT, createdAt TEXT);
+    INSERT INTO release VALUES(1, '0.0.0', '2026-03-04T01:02:03.012Z');
+    WITH RECURSIVE versions(n) AS (SELECT 2 UNION ALL SELECT n+1 FROM versions WHERE n < 1000)
+    INSERT INTO release SELECT n, '1.0.'||n, 'invalid' FROM versions;
+    INSERT INTO release VALUES(1001, '2.0.0', '2026-04-05T05:06:07.456Z');`);
+  const bytes = sqlite.capi.sqlite3_js_db_export(db.pointer!);
+  db.close();
+  const reader = await createReader(bytes);
+  try {
+    const times = await readCreationTimes({
+      ...reader,
+      query: async (sql) => reader.query(sql),
+    });
+    deepEqual(
+      [...times],
+      [
+        ["0.0.0", "2026-03-04T01:02:03.012Z"],
+        ["2.0.0", "2026-04-05T05:06:07.456Z"],
+      ],
+    );
+  } finally {
+    reader.close();
+  }
+});
 
 test("a real SQLite snapshot supports inspection but cannot run changes or attach files", async () => {
   const sqlite = await init();

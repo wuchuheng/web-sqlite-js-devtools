@@ -191,7 +191,8 @@
 }
 .migration-options {
   margin: 10px 0 16px;
-  gap: 6px;
+  gap: 6px 18px;
+  justify-content: flex-start;
 }
 .migration-options code {
   color: var(--muted);
@@ -237,6 +238,13 @@
 }
 .migration-code > div span {
   color: var(--muted);
+}
+.migration-code .json-key {
+  color: var(--brand);
+  font-weight: bold;
+}
+.migration-code .json-string {
+  color: var(--sql-string);
 }
 .migration-code [role="status"] {
   margin-left: auto;

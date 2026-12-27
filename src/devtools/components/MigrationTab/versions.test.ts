@@ -1,5 +1,8 @@
 import { deepStrictEqual, equal, ok } from "node:assert/strict";
 import { test } from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ConfigText } from "./VersionDetails";
 import {
   planRollback,
   validateVersion,
@@ -103,4 +106,18 @@ test("copyable config retains original migration and seed text, excluding mode a
     JSON.stringify({ version, migrationSQL }, null, 2),
   );
   equal(releaseConfig({ ...dev, migrationSQL: "" }), undefined);
+});
+
+test("Config colors keys and escaped SQL without changing the JSON text", () => {
+  const text = releaseConfig({
+    ...initial,
+    version: "1.2.0",
+    migrationSQL: 'CREATE TABLE "中文" (id INTEGER);\r\n',
+    seedSQL: `SELECT '{"key": "<script>\\path"}';`,
+  });
+  ok(text);
+  const html = renderToStaticMarkup(createElement(ConfigText, { text }));
+  equal(html.match(/class="json-key"/g)?.length, 3);
+  equal(html.match(/class="json-string"/g)?.length, 3);
+  equal(html.replace(/<\/?span[^>]*>/g, ""), renderToStaticMarkup(text));
 });

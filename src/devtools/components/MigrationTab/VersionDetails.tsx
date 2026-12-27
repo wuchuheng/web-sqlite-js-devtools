@@ -4,6 +4,22 @@ import type { ReleaseInfo } from "@/devtools/services/databaseService";
 import { SqlText } from "../../utils/sqlHighlighter";
 import { releaseConfig, versionLabel } from "./versions";
 
+export function ConfigText({ text }: { text: string }) {
+  // ReleaseConfig has only string fields. Keep JSON escapes and whitespace intact.
+  return text.split(/("(?:[^"\\]|\\.)*")/g).map((token, i, tokens) =>
+    i % 2 === 0 ? (
+      token
+    ) : (
+      <span
+        key={i}
+        className={tokens[i + 1].startsWith(":") ? "json-key" : "json-string"}
+      >
+        {token}
+      </span>
+    ),
+  );
+}
+
 function SqlBlock({
   title,
   text,
@@ -55,7 +71,9 @@ function SqlBlock({
         )}
       </div>
       {text ? (
-        <pre ref={content}>{config ? text : <SqlText sql={text} />}</pre>
+        <pre ref={content}>
+          {config ? <ConfigText text={text} /> : <SqlText sql={text} />}
+        </pre>
       ) : (
         <p>
           {optional ? "No seed SQL configured." : "No migration SQL recorded."}
@@ -68,6 +86,7 @@ function SqlBlock({
 type DetailsProps = {
   entries: ReleaseInfo[];
   selected: ReleaseInfo;
+  created: React.ReactNode;
   file?: string;
   preview?: () => void;
   storageError?: string | null;
@@ -76,6 +95,7 @@ type DetailsProps = {
 export function VersionDetails({
   entries,
   selected,
+  created,
   file,
   preview,
   storageError,
@@ -115,6 +135,7 @@ export function VersionDetails({
             {file}
           </code>
         )}
+        {created}
         {config && (
           <div
             className="migration-format"

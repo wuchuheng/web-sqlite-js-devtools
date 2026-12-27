@@ -248,7 +248,7 @@
 .db-object span,
 .db-open-tabs span,
 .db-current,
-.db-choice span,
+.db-choice strong,
 .db-inventory section button span,
 .db-inventory code {
   min-width: 0;
@@ -584,7 +584,7 @@
     var(--paper);
 }
 .db-welcome > div {
-  width: min(100%, 360px);
+  width: min(100%, 410px);
   min-width: 0;
   padding: 18px;
   background: var(--surface);
@@ -611,12 +611,55 @@
   padding-top: 10px;
 }
 .db-choice {
-  padding: 8px;
+  padding: 12px 8px;
   border-top: 1px solid var(--line);
-  gap: 10px;
+  gap: 12px;
+  text-align: left;
 }
-.db-choice svg:last-child {
-  margin-left: auto;
+.db-choice > svg:first-child {
+  font-size: 17px;
+  color: var(--brand);
+}
+.db-choice > div {
+  flex: 1;
+  min-width: 0;
+}
+.db-choice-name,
+.db-choice-info {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 5px 10px;
+}
+.db-choice-name strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+.db-choice-name code {
+  padding: 2px 6px;
+  background: var(--tint);
+  color: var(--brand);
+  font: 600 11px var(--mono);
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+}
+.db-choice-info {
+  margin-top: 5px;
+  min-height: 17px;
+  color: var(--muted);
+}
+.db-choice-info small,
+.db-created {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.db-created {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1px 5px;
+  color: var(--muted);
 }
 .db-inventory,
 .db-object-ddl {

@@ -1,4 +1,4 @@
-# DevTools 2.0.0-beta.3 design and acceptance checks
+# DevTools 2.0.0-beta.4 design and acceptance checks
 
 ## Interaction
 
@@ -14,6 +14,8 @@ The Playground uses `web-sqlite-js@2.4.0-beta.1`. In practice mode, `local-demo/
 
 **Preview data** and the OPFS file browser open SQLite files up to **32 MiB** in a read-only worker. Each snapshot has its own **Tables**, **Query** and **Log**. Closing the dialog discards the snapshot and its queries. Larger files remain downloadable. Pause writes before downloading because concurrent writes can leave a file incomplete.
 
+When multiple databases are open, compare **Open databases** against each active file's size and initial `release.createdAt`. Select an older migration and check its own timestamp while the current version stays unchanged. **Config** highlights the JSON and preserves escape sequences on copy. Read only the fixed metadata file for dates and keep the connection usable if a date is missing.
+
 ## Data flow
 
 The MAIN observer reconciles the page snapshot and follows each instance's logs and optional change notifications. The isolated relay validates event shape. Chrome supplies the document, frame and tab identity. Only the current document and instance can deliver a result or invalidate the active explorer. Remove both subscriptions on close. If a connected panel loses its worker Port, subscribe again on disconnect. Stop if the new Port fails before delivering a connected snapshot. If only the relay disappears, recheck on focus or pageshow. There is no heartbeat or periodic refresh.
@@ -26,7 +28,7 @@ The result grid displays 100 rows per page from at most 10,000 returned rows. A 
 
 Run the automated checks in the [README](../../README.md). Load the extracted ZIP in a fresh Chromium profile or run `./start-chromuim.sh` from the extension checkout. If Chromium reuses an existing process for the profile, reload the extension in `chrome://extensions`, then close and reopen DevTools. Opening **SQLite** tries to restore a missing page connection once. If the connection is still missing, check site access and reload the inspected page.
 
-1. Open **SQLite** and select `local-demo` in Playground practice mode. Verify **Settings → About** reports `2.0.0-beta.3`, the footer reports `web-sqlite-js 2.4.0-beta.1` and a fresh database starts at `0.0.0`. Check **Shortcuts**, toggle the theme, reopen the panel and check the saved theme.
+1. Open **SQLite** and select `local-demo` in Playground practice mode. Verify **Settings → About** reports `2.0.0-beta.4`, the footer reports `web-sqlite-js 2.4.0-beta.1` and a fresh database starts at `0.0.0`. Check **Shortcuts**, toggle the theme, reopen the panel and check the saved theme.
 2. Insert a practice row on the page. Read it in Tables and Query, inspect its log and execute an INSERT with RETURNING. Read the row back once. Commit two changes together in a test app. Verify that the visible table updates and that a rolled-back delete and an idle view do not trigger more reads.
 3. Inspect a Unicode table name, an index, a trigger and a view. Try filtering, sorting, copying, paging, Schema and DDL. Expand two databases, search their objects, collapse and expand the sidebar and verify both narrow selectors. Check reduced motion.
 4. Run an empty SELECT, duplicate aliases, a large integer, a BLOB and a missing table. Inspect CSV and JSON downloads. Check SQL highlighting in collapsed and expanded log rows. Use **Format** on the selected SQL and on a whole script, undo each edit and check that no statement ran. Send a write from **Log** to **Query** and verify its row count stays unchanged until explicit execution.
