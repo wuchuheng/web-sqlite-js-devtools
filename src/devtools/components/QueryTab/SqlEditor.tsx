@@ -1,4 +1,4 @@
-import { useLayoutEffect, useEffect, useRef } from "react";
+import { useLayoutEffect, useEffect, useRef, useImperativeHandle } from "react";
 import {
   autocompletion,
   closeBrackets,
@@ -16,6 +16,7 @@ import { sql, SQLite } from "@codemirror/lang-sql";
 import { Compartment, Prec } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
+import { formatSql } from "./formatSql";
 import { getCompletions } from "../../services/databaseService";
 import type { DatabaseTarget } from "../../../shared/messages";
 
@@ -30,6 +31,7 @@ const highlights = syntaxHighlighting(
 );
 
 type EditorProps = {
+  formatRef: React.MutableRefObject<(() => void) | null>;
   target?: DatabaseTarget;
   revision: number;
   running: boolean;
@@ -108,6 +110,19 @@ export function SqlEditor(props: EditorProps) {
       editor.current = undefined;
     };
   }, []);
+
+  useImperativeHandle(
+    props.formatRef,
+    () => () => {
+      const view = editor.current!;
+      const transaction = formatSql(view.state);
+      if (transaction) {
+        view.dispatch(transaction);
+      }
+      view.focus();
+    },
+    [],
+  );
 
   const { value, selection, target, revision, running } = props;
   useLayoutEffect(() => {

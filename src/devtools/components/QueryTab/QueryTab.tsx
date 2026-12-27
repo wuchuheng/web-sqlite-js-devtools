@@ -1,6 +1,13 @@
 import { useState, useImperativeHandle, useRef, useLayoutEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { FiClock, FiCopy, FiPlay, FiTrash2, FiTerminal } from "react-icons/fi";
+import {
+  FiAlignLeft,
+  FiClock,
+  FiCopy,
+  FiPlay,
+  FiTrash2,
+  FiTerminal,
+} from "react-icons/fi";
 import { databaseFilename, draftKey } from "../../utils/databaseNames";
 import { useDatabases } from "../../contexts/DatabaseRefreshContext";
 import { executeSQL, type ConsoleResult } from "../../services/databaseService";
@@ -45,6 +52,7 @@ export const QueryTab = ({
   const revision = useDatabaseRevision(target);
   const history = useQueryHistory(dbname);
   const request = useRef<symbol>();
+  const formatRef = useRef<(() => void) | null>(null);
 
   useLayoutEffect(() => {
     if (!key) {
@@ -120,6 +128,14 @@ export const QueryTab = ({
     }
   }
 
+  function format() {
+    try {
+      formatRef.current?.();
+    } catch {
+      setNotice("Could not format SQL. Check the statement or selection.");
+    }
+  }
+
   async function copy(text: string) {
     try {
       await navigator.clipboard.writeText(text);
@@ -158,6 +174,17 @@ export const QueryTab = ({
         <div className="sql-actions">
           <button
             type="button"
+            className="sql-btn sql-format"
+            onClick={format}
+            disabled={running || !statement}
+            title={selected ? "Format selection" : "Format SQL"}
+            aria-label={selected ? "Format selection" : "Format SQL"}
+          >
+            <FiAlignLeft />
+            <span>Format</span>
+          </button>
+          <button
+            type="button"
             className="sql-btn"
             onClick={() => copy(selected || sql)}
             disabled={!sql}
@@ -190,6 +217,7 @@ export const QueryTab = ({
       <div className="sql-workspace">
         <div className="sql-main">
           <SqlEditor
+            formatRef={formatRef}
             target={target}
             revision={revision}
             running={running}

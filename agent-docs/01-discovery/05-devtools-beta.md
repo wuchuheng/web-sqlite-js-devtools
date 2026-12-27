@@ -1,4 +1,4 @@
-# DevTools 2.0.0-beta.2 design and acceptance checks
+# DevTools 2.0.0-beta.3 design and acceptance checks
 
 ## Interaction
 
@@ -26,10 +26,10 @@ The result grid displays 100 rows per page from at most 10,000 returned rows. A 
 
 Run the automated checks in the [README](../../README.md). Load the extracted ZIP in a fresh Chromium profile or run `./start-chromuim.sh` from the extension checkout. If Chromium reuses an existing process for the profile, reload the extension in `chrome://extensions`, then close and reopen DevTools. Opening **SQLite** tries to restore a missing page connection once. If the connection is still missing, check site access and reload the inspected page.
 
-1. Open **SQLite** and select `local-demo` in Playground practice mode. Verify **Settings → About** reports `2.0.0-beta.2`, the footer reports `web-sqlite-js 2.4.0-beta.1` and a fresh database starts at `0.0.0`. Check **Shortcuts**, toggle the theme, reopen the panel and check the saved theme.
+1. Open **SQLite** and select `local-demo` in Playground practice mode. Verify **Settings → About** reports `2.0.0-beta.3`, the footer reports `web-sqlite-js 2.4.0-beta.1` and a fresh database starts at `0.0.0`. Check **Shortcuts**, toggle the theme, reopen the panel and check the saved theme.
 2. Insert a practice row on the page. Read it in Tables and Query, inspect its log and execute an INSERT with RETURNING. Read the row back once. Commit two changes together in a test app. Verify that the visible table updates and that a rolled-back delete and an idle view do not trigger more reads.
 3. Inspect a Unicode table name, an index, a trigger and a view. Try filtering, sorting, copying, paging, Schema and DDL. Expand two databases, search their objects, collapse and expand the sidebar and verify both narrow selectors. Check reduced motion.
-4. Run an empty SELECT, duplicate aliases, a large integer, a BLOB and a missing table. Inspect CSV and JSON downloads. Send a write from **Log** to **Query** and verify its row count stays unchanged until explicit execution.
+4. Run an empty SELECT, duplicate aliases, a large integer, a BLOB and a missing table. Inspect CSV and JSON downloads. Check SQL highlighting in collapsed and expanded log rows. Use **Format** on the selected SQL and on a whole script, undo each edit and check that no statement ran. Send a write from **Log** to **Query** and verify its row count stays unchanged until explicit execution.
 5. On a fresh test database, open **Migrations** and verify zero migrations. Under **Development tools → Seed preview**, try a DELETE and check that the live row count stays unchanged. In **New version**, enter `0.0.1`, a migration and a seed. Review, cancel, then confirm. Check the log's version filter, reload the page and reselect the database. The development copy must still be active.
 6. Inspect an older version. Check that **Current** remains on the live entry. Copy SQL and Config, including a migration with no seed. Use **Preview data** to open the older file, inspect a table and run a SELECT. Verify a write is rejected, the preview log contains only preview queries and closing the dialog leaves the app and its log independent.
 7. Pause writes. Check that **Export** saves the active database and **Download** beside the development file preserves its original filename. Under **Development tools → Roll back**, review the affected copies and confirm rollback to `0.0.0`. Verify the original data and removal of the newer development files.

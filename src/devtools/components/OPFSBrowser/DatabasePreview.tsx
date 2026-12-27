@@ -8,6 +8,7 @@ import {
   FiTerminal,
 } from "react-icons/fi";
 import { openSnapshot, type FileSnapshot } from "../../services/fileSnapshot";
+import { SqlText } from "../../utils/sqlHighlighter";
 import { PreviewDialog, type PreviewProps } from "./PreviewDialog";
 import { SnapshotTables, SnapshotGrid } from "./SnapshotTables";
 import { tableQuery } from "./previewSql";
@@ -205,7 +206,7 @@ function SnapshotWorkspace({
               <div className="snapshot-event" key={i}>
                 <time>{item.time}</time>
                 <pre>
-                  {item.sql}
+                  <SqlText sql={item.sql} />
                   {item.error && <span role="alert">{item.error}</span>}
                 </pre>
                 <small>{item.duration}</small>

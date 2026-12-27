@@ -235,7 +235,7 @@
 .migration-base h3 {
   font-weight: 650;
 }
-.migration-code span {
+.migration-code > div span {
   color: var(--muted);
 }
 .migration-code [role="status"] {
@@ -247,7 +247,7 @@
   padding: 15px;
   font: 13px/1.65 var(--mono);
   tab-size: 2;
-  color: var(--brand);
+  color: var(--ink);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   user-select: text;

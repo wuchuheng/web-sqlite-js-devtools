@@ -1,6 +1,17 @@
 import { useState } from "react";
 import { FiArrowUpRight, FiCopy, FiGitBranch } from "react-icons/fi";
+import { SqlText } from "../../utils/sqlHighlighter";
 import type { Activity } from "./activity";
+
+// New events prepend to the list. Keep the memoized SQL attached to its event.
+const keys = new WeakMap<Activity["entry"], number>();
+let nextKey = 0;
+function eventKey(entry: Activity["entry"]) {
+  if (!keys.has(entry)) {
+    keys.set(entry, ++nextKey);
+  }
+  return keys.get(entry);
+}
 
 interface Props {
   rows: Activity[];
@@ -25,24 +36,21 @@ export function LogList({ rows, threshold, send }: Props) {
   return (
     <ol className="monitor-list">
       {rows.map(
-        (
-          {
-            entry,
-            sql,
-            details,
-            duration,
-            transaction,
-            parameters,
-            error,
-            source,
-          },
-          i,
-        ) => {
+        ({
+          entry,
+          sql,
+          details,
+          duration,
+          transaction,
+          parameters,
+          error,
+          source,
+        }) => {
           const time = new Date(entry.timestamp);
           const slow = duration !== undefined && duration >= threshold;
           if (entry.previousMigration) {
             return (
-              <li key={i} className="monitor-switch">
+              <li key={eventKey(entry)} className="monitor-switch">
                 <time>{time.toTimeString().slice(0, 8)}</time>
                 <FiGitBranch /> Migration{" "}
                 <b>
@@ -52,7 +60,10 @@ export function LogList({ rows, threshold, send }: Props) {
             );
           }
           return (
-            <li key={i} className={error ? "is-error" : slow ? "is-slow" : ""}>
+            <li
+              key={eventKey(entry)}
+              className={error ? "is-error" : slow ? "is-slow" : ""}
+            >
               <div className="monitor-meta">
                 <time title={time.toLocaleString()}>
                   {time.toTimeString().slice(0, 8)}.
@@ -74,7 +85,13 @@ export function LogList({ rows, threshold, send }: Props) {
                     setExpanded(expanded === entry ? undefined : entry)
                   }
                 >
-                  <code>{sql || details || entry.level}</code>
+                  <code>
+                    {sql ? (
+                      <SqlText sql={sql} inline />
+                    ) : (
+                      details || entry.level
+                    )}
+                  </code>
                 </button>
                 {duration !== undefined && (
                   <span className="monitor-duration">
@@ -116,7 +133,11 @@ export function LogList({ rows, threshold, send }: Props) {
                     </span>
                   )}
                 </div>
-                {sql && <pre>{sql}</pre>}
+                {sql && expanded === entry && (
+                  <pre>
+                    <SqlText sql={sql} />
+                  </pre>
+                )}
                 {details && <div className="monitor-details">{details}</div>}
                 {parameters && (
                   <div className="monitor-params">

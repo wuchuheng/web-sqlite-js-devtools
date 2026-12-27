@@ -1,3 +1,4 @@
+import { SqlText } from "../../utils/sqlHighlighter";
 import { FiX } from "react-icons/fi";
 import {
   formatRelativeTime,
@@ -24,7 +25,9 @@ export const HistoryItem = ({
       title={entry.sql}
       aria-current={isActive}
     >
-      <code>{entry.sql}</code>
+      <code>
+        <SqlText sql={entry.sql} inline />
+      </code>
       <small>
         {formatRelativeTime(entry.timestamp)}
         {entry.executionCount > 1 && " · " + entry.executionCount + " runs"}

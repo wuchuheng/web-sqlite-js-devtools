@@ -1,4 +1,4 @@
-# Web SQLite DevTools · 2.0.0-beta.2
+# Web SQLite DevTools · 2.0.0-beta.3
 
 Inspect SQLite connections already open in a web page. Browse tables, run SQL on the live connection, follow activity and compare read-only copies of database versions in Chrome DevTools.
 
@@ -16,7 +16,7 @@ npm test
 npm run zip
 ```
 
-Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select `build/`. Alternatively, unzip `dist/web-sqlite-devtools-2.0.0-beta.2.zip` and load the extracted directory. Disable older copies of the extension during testing. Reload pages that were open before installation.
+Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select `build/`. Alternatively, unzip `dist/web-sqlite-devtools-2.0.0-beta.3.zip` and load the extracted directory. Disable older copies of the extension during testing. Reload pages that were open before installation.
 
 ### Launch Chromium from this checkout
 
@@ -26,7 +26,7 @@ After `npm ci`, run the launcher from the extension directory with Chromium inst
 ./start-chromuim.sh
 ```
 
-The script builds the extension if needed, loads `build/` in a separate Chromium profile and opens the Playground in practice mode. Pass a URL as the first argument to inspect a different app. If Chromium is already running with that profile, it may reuse the existing process. **Reload the extension** in `chrome://extensions`, then **close and reopen DevTools**. When the page relay is missing, opening the SQLite panel tries to reconnect once without refreshing the page. If the database is still missing, check site access and reload the inspected page. Check **Settings → About** for extension version `2.0.0-beta.2`.
+The script builds the extension if needed, loads `build/` in a separate Chromium profile and opens the Playground in practice mode. Pass a URL as the first argument to inspect a different app. If Chromium is already running with that profile, it may reuse the existing process. **Reload the extension** in `chrome://extensions`, then **close and reopen DevTools**. When the page relay is missing, opening the SQLite panel tries to reconnect once without refreshing the page. If the database is still missing, check site access and reload the inspected page. Check **Settings → About** for extension version `2.0.0-beta.3`.
 
 For live development, start `npm run dev` and load `build-dev/` as an unpacked extension. Keep Vite running for that copy. The launcher and ZIP use the standalone files in `build/`. Disable one copy before enabling the other.
 
@@ -34,8 +34,8 @@ For live development, start `npm run dev` and load `build-dev/` as an unpacked e
 
 1. On the [Web SQLite Playground](https://web-sqlite-js.wuchuheng.com/#playground), choose **Try it live**. If you see **Replay demo**, you are already in practice mode. In Chrome DevTools, open **SQLite** and select `local-demo`. The header shows **Current migration**, initially `0.0.0`. The footer reports the page's `web-sqlite-js` version, `2.4.0-beta.1`, and SQLite runtime.
 2. In **Tables**, choose **users**. Inspect its columns in **Schema** or its definition in **DDL**. Expand several databases in the sidebar and use **Find objects** to search their objects. Press **Ctrl+B** to collapse the sidebar. A narrow panel has database and object pickers at the top.
-3. Open **Query** and enter `SELECT id, username, email FROM users ORDER BY id`. Press **Ctrl+Enter** or **⌘+Enter** to run the editor text or the selected SQL. Use **Copy**, **CSV** or **JSON** on a result.
-4. Click **Run SQL** on the page to insert Sam. In the panel, open **Log** to find the INSERT. Filter by migration version, source, duration or errors. **Open in editor** selects the statement without running it. Review parameters before executing it.
+3. Open **Query** and enter `SELECT id, username, email FROM users ORDER BY id`. Use [**Format**](screenshots/beta-format.png) to indent the selected SQL or the full script. Undo the change with **Ctrl+Z** or **⌘+Z**. Press **Ctrl+Enter** or **⌘+Enter** to run the editor text or the selected SQL. Use **Copy**, **CSV** or **JSON** on a result.
+4. Click **Run SQL** on the page to insert Sam. In the panel, open [**Log**](screenshots/beta-log.png) to find the highlighted INSERT. Expand the row to inspect the full SQL and any bound values. Filter by migration version, source, duration or errors. **Open in editor** selects the statement without running it. Review parameters before executing it.
 5. Switch the page to **Replay demo**. The closed instance disappears. Select the replacement explicitly before running more SQL. The editor preserves the draft while the panel and document stay open.
 
 **Settings** (**Ctrl+/**) contains **Shortcuts** and **About**. The panel initially follows the DevTools theme. Use the moon or sun button in Settings or the sidebar to switch themes. The panel remembers your choice.
@@ -58,6 +58,8 @@ The inspected app supplies the connection. The extension bundles `web-sqlite-js@
 ![The beta SQL console displays a large integer, binary data, NULL and duplicate column names](screenshots/beta-console.png)
 
 ## Inspect and test migrations
+
+For a working example, open the [automatic demo](https://web-sqlite-js.wuchuheng.com/#playground), choose **Pause** and select `local-playback`. In **Migrations**, select `1.0.0` to see how the app created and seeded the users table. A fresh practice database (`local-demo`) uses regular statements on `0.0.0` and starts with no migrations.
 
 In **Migrations**, choose a version in the history. The **Current** marker stays on the version used by the app. View and copy the recorded migration and optional seed in **SQL**, or switch to **Config** for the corresponding `ReleaseConfig`. **Preview data** opens that version's file for read-only inspection.
 

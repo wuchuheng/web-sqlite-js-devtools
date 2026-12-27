@@ -50,6 +50,8 @@ export default defineConfig(({ command }) => {
         generateBundle() {
           for (const [fileName, source] of [
             ["LICENSE", "LICENSE"],
+            ["sql-formatter.LICENSE.txt", "node_modules/sql-formatter/LICENSE"],
+            ["nearley.LICENSE.txt", "node_modules/nearley/LICENSE.txt"],
             [
               "sqlite-wasm.LICENSE.txt",
               "node_modules/@sqlite.org/sqlite-wasm/LICENSE.md",

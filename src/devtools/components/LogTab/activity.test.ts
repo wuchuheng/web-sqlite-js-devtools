@@ -1,7 +1,11 @@
-import { equal } from "node:assert/strict";
+import { equal, match } from "node:assert/strict";
 import { test } from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import type { LogEntry } from "../../hooks/useLogStreaming";
+import { SqlText } from "../../utils/sqlHighlighter";
 import { activity, matches, type Filters } from "./activity";
+import { LogList } from "./LogList";
 
 const base: LogEntry = {
   type: "log-entry",
@@ -67,5 +71,42 @@ test("legacy and unstructured events stay inspectable without made-up SQL", () =
       level: "",
     }),
     true,
+  );
+});
+
+test("only structured SQL receives syntax colors in the log summary", () => {
+  const html = renderToStaticMarkup(
+    createElement(LogList, {
+      rows: [activity(base), activity({ ...base, message: "SELECT failed" })],
+      threshold: 100,
+      send: () => {},
+    }),
+  );
+  match(html, /<code><span class="sql-keyword">SELECT<\/span> \?<\/code>/);
+  match(html, /<code>SELECT failed<\/code>/);
+  equal(html.includes("<pre>"), false);
+});
+
+test("SQLite highlights preserve whitespace and escape untrusted text", () => {
+  const sql = "  sElEcT 0x42, 'FROM <script>中文' -- DELETE\n FROM t;\n";
+  const html = renderToStaticMarkup(createElement(SqlText, { sql }));
+  match(html, /class="sql-keyword">sElEcT</);
+  match(html, /class="sql-number">0x42</);
+  match(html, /class="sql-string">&#x27;FROM &lt;script&gt;中文&#x27;</);
+  match(html, /class="sql-comment">-- DELETE</);
+  equal(html.replace(/<\/?span[^>]*>/g, ""), renderToStaticMarkup(sql));
+});
+
+test("long statements keep their full text while bounding highlighted tokens", () => {
+  const sql = "SELECT " + "1, ".repeat(5000) + "99;";
+  for (const inline of [true, false]) {
+    const html = renderToStaticMarkup(createElement(SqlText, { sql, inline }));
+    equal(html.replace(/<\/?span[^>]*>/g, ""), sql);
+    equal(html.endsWith("1, 99;"), true);
+  }
+  const emoji = "SELECT '" + "a".repeat(503) + "😀'";
+  match(
+    renderToStaticMarkup(createElement(SqlText, { sql: emoji, inline: true })),
+    /😀/,
   );
 });

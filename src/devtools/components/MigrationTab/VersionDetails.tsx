@@ -1,16 +1,19 @@
 import { useRef, useState } from "react";
 import { FiArrowRight, FiCopy, FiDatabase, FiEye } from "react-icons/fi";
 import type { ReleaseInfo } from "@/devtools/services/databaseService";
+import { SqlText } from "../../utils/sqlHighlighter";
 import { releaseConfig, versionLabel } from "./versions";
 
 function SqlBlock({
   title,
   text,
   optional,
+  config,
 }: {
   title: string;
   text?: string | null;
   optional?: boolean;
+  config?: boolean;
 }) {
   const [message, setMessage] = useState("");
   const content = useRef<HTMLPreElement>(null);
@@ -52,7 +55,7 @@ function SqlBlock({
         )}
       </div>
       {text ? (
-        <pre ref={content}>{text}</pre>
+        <pre ref={content}>{config ? text : <SqlText sql={text} />}</pre>
       ) : (
         <p>
           {optional ? "No seed SQL configured." : "No migration SQL recorded."}
@@ -136,13 +139,19 @@ export function VersionDetails({
         <section className="migration-base">
           <h3>Default database</h3>
           <p>
-            Web SQLite reserves <code>{selected.version}</code> for the initial
-            database. It has no migration or seed SQL. Apps can write data
-            before the first migration.
+            <code>{selected.version}</code> is the starting database. It has no
+            recorded migration or seed SQL. Statements run with{" "}
+            <code>exec()</code> or <code>transaction()</code> do not create
+            migration entries.
+          </p>
+          <p>
+            To see the current schema, open <strong>Tables</strong>, select a
+            table and choose <strong>DDL</strong>. Select a migration in the
+            history to see its original SQL and optional seed.
           </p>
         </section>
       ) : config && format === "Config" ? (
-        <SqlBlock key="config" title="ReleaseConfig" text={config} />
+        <SqlBlock key="config" title="ReleaseConfig" text={config} config />
       ) : (
         <>
           <SqlBlock title="Migration SQL" text={selected.migrationSQL} />

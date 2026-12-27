@@ -9,6 +9,8 @@
   --brand: #186044;
   --tint: #e3f1e9;
   --danger: #a13221;
+  --sql-string: #a84127;
+  --sql-number: #4d5489;
   color-scheme: light;
 }
 .devtools-panel[data-theme="dark"] {
@@ -21,6 +23,8 @@
   --brand: #9eddb2;
   --tint: #76c99722;
   --danger: #ffac99;
+  --sql-string: #f1ad97;
+  --sql-number: #b2befc;
   color-scheme: dark;
 }
 .devtools-panel {
@@ -42,6 +46,20 @@
   --color-gray-700: var(--ink);
   --color-gray-800: var(--ink);
   --color-white: var(--surface);
+}
+.sql-keyword {
+  color: var(--brand);
+  font-weight: bold;
+}
+.sql-string {
+  color: var(--sql-string);
+}
+.sql-number {
+  color: var(--sql-number);
+}
+.sql-comment {
+  color: var(--muted);
+  font-style: italic;
 }
 .devtools-panel :focus-visible {
   outline: 2px solid var(--brand);
