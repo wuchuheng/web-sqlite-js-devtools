@@ -57,6 +57,14 @@ export default defineConfig(({ command }) => {
               "node_modules/@sqlite.org/sqlite-wasm/LICENSE.md",
             ],
             ["web-sqlite-js.LICENSE.txt", "node_modules/web-sqlite-js/LICENSE"],
+            [
+              "tanstack-react-virtual.LICENSE.txt",
+              "node_modules/@tanstack/react-virtual/LICENSE",
+            ],
+            [
+              "tanstack-virtual-core.LICENSE.txt",
+              "node_modules/@tanstack/virtual-core/LICENSE",
+            ],
           ]) {
             this.emitFile({
               type: "asset",

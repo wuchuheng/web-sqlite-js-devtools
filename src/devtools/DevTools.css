@@ -828,6 +828,7 @@
   gap: 7px;
   text-align: left;
   padding: 7px 10px;
+  overflow: hidden;
 }
 .db-grid th button:hover,
 .db-grid th:not([aria-sort="none"]) {

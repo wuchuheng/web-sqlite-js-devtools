@@ -30,7 +30,8 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "zip": "npm run build && node src/zip.js",
-    "generate:logos": "tsx scripts/generate-logos.tsx"
+    "generate:logos": "tsx scripts/generate-logos.tsx",
+    "test:e2e": "npm run build && node scripts/e2e/run.cjs"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",
@@ -42,6 +43,7 @@
     "@lezer/highlight": "^1.2.5",
     "@sqlite.org/sqlite-wasm": "3.55.0-build1",
     "@tailwindcss/vite": "^4.1.8",
+    "@tanstack/react-virtual": "3.13.18",
     "@types/react-syntax-highlighter": "^15.5.13",
     "clsx": "^2.1.1",
     "react": "^18.2.0",
@@ -70,6 +72,7 @@
     "globals": "^17.0.0",
     "gulp": "^5.0.0",
     "gulp-zip": "^6.0.0",
+    "playwright": "1.57.0",
     "prettier": "^3.0.3",
     "sharp": "^0.34.5",
     "tsx": "^4.21.0",

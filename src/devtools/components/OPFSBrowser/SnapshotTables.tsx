@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { useGridWindow } from "../../hooks/useGridWindow";
 import {
   FiChevronLeft,
   FiChevronRight,
@@ -15,32 +16,34 @@ type Result = Awaited<ReturnType<FileSnapshot["query"]>>;
 
 export function SnapshotGrid({
   result,
-  types = [],
+  types,
   offset = 0,
 }: {
   result: Result;
   types?: string[];
   offset?: number;
 }) {
+  const grid = useGridWindow(result.rows, result.columns, 38, types);
   return (
-    <div className="snapshot-scroll">
-      <table className="snapshot-grid">
+    <div className="snapshot-scroll" ref={grid.scroll}>
+      <table className="snapshot-grid" {...grid.table}>
         <thead>
           <tr>
             <th>#</th>
             {result.columns.map((name, i) => (
-              <th key={i}>
+              <th key={i} title={name} style={{ width: grid.widths[i] }}>
                 {name}
-                {types[i] && <small>{types[i].toLowerCase()}</small>}
+                {types?.[i] && <small>{types[i].toLowerCase()}</small>}
               </th>
             ))}
           </tr>
         </thead>
         <tbody>
-          {result.rows.map((row, i) => (
-            <tr key={i}>
+          {grid.before}
+          {grid.indices.map((i) => (
+            <tr key={i} {...grid.row(i)}>
               <td>{offset + i + 1}</td>
-              {row.map((value, j) => {
+              {result.rows[i].map((value, j) => {
                 const text = cellText(value, true);
                 return (
                   <td
@@ -54,6 +57,7 @@ export function SnapshotGrid({
               })}
             </tr>
           ))}
+          {grid.after}
         </tbody>
       </table>
       {result.truncated && (

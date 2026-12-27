@@ -7,6 +7,7 @@ import {
   FiPlay,
   FiTerminal,
 } from "react-icons/fi";
+import { useVirtualLog } from "../../hooks/useVirtualLog";
 import { openSnapshot, type FileSnapshot } from "../../services/fileSnapshot";
 import { SqlText } from "../../utils/sqlHighlighter";
 import { PreviewDialog, type PreviewProps } from "./PreviewDialog";
@@ -20,6 +21,54 @@ type Run = {
   duration: string;
 };
 type QueryResult = Awaited<ReturnType<FileSnapshot["query"]>>;
+
+function SnapshotLog({
+  logs,
+  busy,
+  edit,
+}: {
+  logs: Run[];
+  busy: boolean;
+  edit: (sql: string) => void;
+}) {
+  const { scroll, items, measure } = useVirtualLog<HTMLDivElement>(logs);
+  return (
+    <div className="snapshot-scroll virtual-log" {...scroll}>
+      {!logs.length && (
+        <p className="snapshot-status">
+          Run SQL in the preview to see it here. SQLite files do not contain an
+          activity log.
+        </p>
+      )}
+      {items.map(({ key, index }) => {
+        const item = logs[index];
+        return (
+          <div
+            className="snapshot-event"
+            key={key}
+            ref={measure}
+            data-index={index}
+          >
+            <time>{item.time}</time>
+            <pre>
+              <SqlText sql={item.sql} />
+              {item.error && <span role="alert">{item.error}</span>}
+            </pre>
+            <small>{item.duration}</small>
+            <button
+              disabled={busy}
+              title="Open in editor"
+              aria-label="Open in editor"
+              onClick={() => edit(item.sql)}
+            >
+              <FiArrowUpRight />
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 
 export function DatabasePreview(props: PreviewProps) {
   const { target } = props.scope;
@@ -63,7 +112,9 @@ function SnapshotLoader({ scope, path }: PreviewProps) {
         }
       } catch (failure) {
         if (!disposed) {
-          setError(String(failure));
+          setError(
+            failure instanceof Error ? failure.message : String(failure),
+          );
         }
       }
     }
@@ -195,32 +246,7 @@ function SnapshotWorkspace({
             <strong>Preview queries</strong>
             <small>This preview only</small>
           </div>
-          <div className="snapshot-scroll">
-            {!logs.length && (
-              <p className="snapshot-status">
-                Run SQL in the preview to see it here. SQLite files do not
-                contain an activity log.
-              </p>
-            )}
-            {logs.map((item, i) => (
-              <div className="snapshot-event" key={i}>
-                <time>{item.time}</time>
-                <pre>
-                  <SqlText sql={item.sql} />
-                  {item.error && <span role="alert">{item.error}</span>}
-                </pre>
-                <small>{item.duration}</small>
-                <button
-                  disabled={busy}
-                  title="Open in editor"
-                  aria-label="Open in editor"
-                  onClick={() => edit(item.sql)}
-                >
-                  <FiArrowUpRight />
-                </button>
-              </div>
-            ))}
-          </div>
+          <SnapshotLog logs={logs} busy={busy} edit={edit} />
         </>
       ) : (
         <div className="snapshot-content">

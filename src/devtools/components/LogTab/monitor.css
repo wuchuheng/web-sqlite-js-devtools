@@ -120,12 +120,22 @@
   margin: 0;
   padding: 0;
 }
+.virtual-log {
+  overflow-anchor: none;
+}
+.virtual-log::before,
+.virtual-log::after {
+  content: "";
+  display: block;
+  height: var(--log-before);
+}
+.virtual-log::after {
+  height: var(--log-after);
+}
 .monitor-list li {
   padding: 9px 12px;
   border-bottom: 1px solid var(--line);
   border-left: 3px solid transparent;
-  content-visibility: auto;
-  contain-intrinsic-size: auto 45px;
 }
 .monitor-list li:hover {
   background: var(--soft);

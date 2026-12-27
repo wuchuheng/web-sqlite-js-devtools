@@ -11,6 +11,7 @@ import {
   FiX,
 } from "react-icons/fi";
 import { useDatabases } from "../../contexts/DatabaseRefreshContext";
+import { useGridWindow } from "../../hooks/useGridWindow";
 import { useInspectedWindowRequest } from "../../hooks/useInspectedWindowRequest";
 import { getTableSchema, queryTableData } from "../../services/databaseService";
 import { databaseId } from "../../utils/databaseNames";
@@ -71,6 +72,8 @@ function DataGrid({ name, ddl }: { name: string; ddl: string | null }) {
   );
   const busy = isLoading || schema.isLoading;
   const fields = data?.columns.length ? data.columns : columns;
+  const rows = data?.rows ?? [];
+  const grid = useGridWindow(rows, fields, 28);
   const total = data?.total ?? 0;
   useEffect(() => {
     if (!busy && data && page > 0 && page * limit >= data.total) {
@@ -172,7 +175,7 @@ function DataGrid({ name, ddl }: { name: string; ddl: string | null }) {
       </div>
       <div className="db-data-body">
         <div className="db-data-left">
-          <div className="db-scroll" aria-busy={busy}>
+          <div className="db-scroll" aria-busy={busy} ref={grid.scroll}>
             {schema.error || error ? (
               <div role="alert" className="db-alert">
                 {schema.error || error}
@@ -182,15 +185,20 @@ function DataGrid({ name, ddl }: { name: string; ddl: string | null }) {
               </div>
             ) : (
               <>
-                <table aria-label={"Rows of " + name} className="db-grid">
+                <table
+                  aria-label={"Rows of " + name}
+                  className="db-grid"
+                  {...grid.table}
+                >
                   <thead>
                     <tr>
-                      {fields.map((column) => {
+                      {fields.map((column, i) => {
                         const direction =
                           order?.column === column ? order.direction : null;
                         return (
                           <th
                             key={column}
+                            style={{ width: grid.widths[i] }}
                             scope="col"
                             aria-sort={
                               direction === "asc"
@@ -224,9 +232,11 @@ function DataGrid({ name, ddl }: { name: string; ddl: string | null }) {
                     </tr>
                   </thead>
                   <tbody>
-                    {data?.rows.map((row, i) => (
-                      <tr key={i}>
+                    {grid.before}
+                    {grid.indices.map((i) => (
+                      <tr key={i} {...grid.row(i)}>
                         {fields.map((column, j) => {
+                          const row = rows[i];
                           const value = row[column];
                           const text = cellText(value, true);
                           return (
@@ -272,6 +282,7 @@ function DataGrid({ name, ddl }: { name: string; ddl: string | null }) {
                         })}
                       </tr>
                     ))}
+                    {grid.after}
                   </tbody>
                 </table>
                 {!data?.rows.length && (

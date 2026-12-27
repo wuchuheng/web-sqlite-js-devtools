@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { useGridWindow } from "../../hooks/useGridWindow";
 import {
   FiChevronLeft,
   FiChevronRight,
@@ -27,6 +28,8 @@ export function QueryResults({ result, copy }: ResultProps) {
     result;
   const start = page * pageSize;
   const end = Math.min(start + pageSize, rows.length);
+  const pageRows = useMemo(() => rows.slice(start, end), [rows, start, end]);
+  const grid = useGridWindow(pageRows, columns, 28);
   return (
     <section className="sql-results" aria-label="Query results">
       <div className="sql-tools">
@@ -83,28 +86,39 @@ export function QueryResults({ result, copy }: ResultProps) {
       {columns.length ? (
         <div
           className="sql-grid"
+          ref={grid.scroll}
           tabIndex={0}
           role="region"
           aria-label="Result rows"
         >
-          <table>
+          <table {...grid.table}>
             <thead>
               <tr>
-                <th scope="col" aria-label="Row number">
+                <th
+                  scope="col"
+                  aria-label="Row number"
+                  style={grid.widths.length ? { width: 68 } : undefined}
+                >
                   #
                 </th>
                 {columns.map((col, i) => (
-                  <th scope="col" key={i}>
+                  <th
+                    scope="col"
+                    key={i}
+                    title={col}
+                    style={{ width: grid.widths[i] }}
+                  >
                     {col}
                   </th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {rows.slice(start, end).map((row, i) => (
-                <tr key={i}>
+              {grid.before}
+              {grid.indices.map((i) => (
+                <tr key={i} {...grid.row(i)}>
                   <th scope="row">{start + i + 1}</th>
-                  {row.map((value, j) => {
+                  {pageRows[i].map((value, j) => {
                     const text = displayValue(value);
                     return (
                       <td
@@ -118,6 +132,7 @@ export function QueryResults({ result, copy }: ResultProps) {
                   })}
                 </tr>
               ))}
+              {grid.after}
             </tbody>
           </table>
           {!rows.length && <p className="sql-note">No matching rows.</p>}

@@ -115,7 +115,9 @@ async function readSnapshot(
         });
         return { base64 };
       } catch (error) {
-        return { error: String(error) };
+        return {
+          error: error instanceof Error ? error.message : String(error),
+        };
       }
     },
     args: [path],

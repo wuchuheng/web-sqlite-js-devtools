@@ -44,6 +44,8 @@ The [**Open databases** list](screenshots/beta-databases.png) shows each databas
 
 The console runs on the application's connection. **Writes change application data.** The local history keeps up to 50 successful queries per database filename in extension storage. Sites using the same filename can share history. Clear it before sharing a profile. Logs may also include parameter values.
 
+**Large results.** Tables reads one page at a time, with 50 rows by default and up to 500. Query shows 100 rows per page from at most 10,000 returned rows. When you see **Truncated**, Copy, CSV and JSON contain only the returned rows. Use **Export** for the complete active SQLite file. A read-only OPFS query stops at 1,000 rows or an estimated 8 MiB. Large grids and logs render a moving window of rows. Use the filters or SQL to find values outside the visible area.
+
 ## Which library version does the page need?
 
 | Feature                                                         | 2.3.1                  | 2.4.0-beta.1 Playground |
@@ -105,6 +107,8 @@ The Playground uses `local-playback` for automatic playback and `local-demo` for
 Choose **Tables → release → DDL** in the `metadata.sqlite3` preview to inspect the original table definition. Both the live panel and the preview highlight SQLite keywords, data types, literals and comments in [light](screenshots/beta-ddl.png) and [dark](screenshots/beta-ddl-dark.png) themes.
 
 ## Implementation notes
+
+Run `npx playwright install chromium` once after `npm ci`, then `npm run test:e2e` to exercise the production extension in a fresh Chromium profile. See the [100,000-row test report, controls and reproduction steps](scripts/e2e/README.md).
 
 See the [discovery charter](agent-docs/01-discovery/04-database-discovery-charter.md) and [beta design and acceptance checks](agent-docs/01-discovery/05-devtools-beta.md). The unpacked extension requests access to pages so it can read page-owned connections in each frame. Use it in a development profile on trusted applications.
 
