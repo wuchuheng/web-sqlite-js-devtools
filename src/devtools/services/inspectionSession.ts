@@ -8,7 +8,47 @@ export type SessionLog = LogEntryMessage & {
 };
 const empty: SessionLog[] = [];
 let migration: string | undefined;
-let entries: SessionLog[] = empty;
+export const logLimits = [100, 500, 1000, 5000] as const;
+const preference = "panel-log-limit";
+function readLimit() {
+  try {
+    const saved = Number(window.localStorage.getItem(preference));
+    return logLimits.find((value) => value === saved) ?? 500;
+  } catch {
+    return 500;
+  }
+}
+let capacity = readLimit();
+export const logLimit = () => capacity;
+let entries: SessionLog[] = [];
+let first = 0;
+let snapshot: SessionLog[] | undefined;
+
+function orderedEntries() {
+  snapshot ??= entries.slice(first).concat(entries.slice(0, first));
+  return snapshot;
+}
+
+function replaceEntries(next: SessionLog[] = []) {
+  entries = next;
+  first = 0;
+  snapshot = undefined;
+  listeners.forEach((notify) => notify());
+}
+
+export function setLogLimit(limit: number) {
+  const next = logLimits.find((value) => value === limit);
+  if (!next || next === capacity) {
+    return;
+  }
+  capacity = next;
+  replaceEntries(orderedEntries().slice(-capacity));
+  try {
+    window.localStorage.setItem(preference, String(capacity));
+  } catch {
+    // Keep the preference in this panel when persistent storage is unavailable.
+  }
+}
 let revision = 0;
 
 export function receiveChange(target: DatabaseTarget) {
@@ -45,14 +85,12 @@ export function selectTarget(target?: DatabaseTarget | null) {
   selected = target ? { ...target } : undefined;
   revision = 0;
   migration = undefined;
-  entries = empty;
-  listeners.forEach((notify) => notify());
+  replaceEntries();
 }
 
 export function clearLogs(target?: DatabaseTarget | null) {
   if (currentSelection(target)) {
-    entries = empty;
-    listeners.forEach((notify) => notify());
+    replaceEntries();
   }
 }
 
@@ -81,10 +119,16 @@ export function observeMigration(
 }
 
 function appendLog(entry: SessionLog) {
-  entries = [
-    ...entries.slice(-499),
-    migration ? { ...entry, migration } : entry,
-  ];
+  const next = migration ? { ...entry, migration } : entry;
+  if (entries.length < capacity) {
+    entries.push(next);
+  } else {
+    entries[first] = next;
+    first = (first + 1) % capacity;
+  }
+  // Readers and paused lists hold immutable snapshots. Appending never copies
+  // the entire ring until a subscriber actually asks for the next view.
+  snapshot = undefined;
   listeners.forEach((notify) => notify());
 }
 
@@ -95,7 +139,7 @@ export function receiveLog(message: LogEntryMessage) {
 }
 
 export function selectedLogs(target?: DatabaseTarget | null) {
-  return currentSelection(target) ? entries : empty;
+  return currentSelection(target) ? orderedEntries() : empty;
 }
 
 export function subscribeToLogs(listener: () => void) {

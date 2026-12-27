@@ -3,6 +3,9 @@ import { useLocation, useNavigate } from "react-router-dom";
 import {
   FiAlignLeft,
   FiClock,
+  FiSquare,
+  FiList,
+  FiGitBranch,
   FiCopy,
   FiPlay,
   FiTrash2,
@@ -10,7 +13,7 @@ import {
 } from "react-icons/fi";
 import { databaseFilename, draftKey } from "../../utils/databaseNames";
 import { useDatabases } from "../../contexts/DatabaseRefreshContext";
-import { executeSQL, type ConsoleResult } from "../../services/databaseService";
+import { useQueryRun } from "./useQueryRun";
 import { useDatabaseRevision } from "../../hooks/useDatabaseRevision";
 import { useQueryHistory } from "../../hooks/useQueryHistory";
 import { HistorySidebar } from "./HistorySidebar";
@@ -44,28 +47,27 @@ export const QueryTab = ({
   );
   const [selected, setSelected] = useState("");
   const [selection, setSelection] = useState<{ from: number; to: number }>();
-  const [results, setResults] = useState<ConsoleResult>();
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  const [running, setRunning] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const revision = useDatabaseRevision(target);
   const history = useQueryHistory(dbname);
-  const request = useRef<symbol>();
+  const {
+    result,
+    running,
+    stopping,
+    available,
+    error,
+    notice,
+    setNotice,
+    run,
+    stop,
+  } = useQueryRun(target, (query) => void history.addQuery(query, dbname));
   const formatRef = useRef<(() => void) | null>(null);
 
   useLayoutEffect(() => {
-    if (!key) {
-      setResults(undefined);
-      setError("");
-      setRunning(false);
-    } else if (!draft.current) {
+    if (key && !draft.current) {
       draft.current = key;
       setSql(drafts.get(key) ?? example);
     }
-    return () => {
-      request.current = undefined;
-    };
   }, [key, drafts]);
 
   useLayoutEffect(() => {
@@ -94,40 +96,8 @@ export const QueryTab = ({
   }
 
   const statement = (selected || sql).trim();
-  async function run(input = statement) {
-    const query = input.trim();
-    if (!target || request.current || !query) {
-      return;
-    }
-    const id = Symbol();
-    request.current = id;
-    setRunning(true);
-    setError("");
-    setResults(undefined);
-    setNotice("");
-    try {
-      const response = await executeSQL(target, query);
-      if (response.stale || id !== request.current) {
-        return;
-      }
-      if (!response.success || !response.data) {
-        setError(response.error || "SQL execution failed.");
-        return;
-      }
-      setResults(response.data);
-      void history.addQuery(query, dbname);
-    } catch (failure) {
-      if (id === request.current) {
-        setError(failure instanceof Error ? failure.message : String(failure));
-      }
-    } finally {
-      if (id === request.current) {
-        request.current = undefined;
-        setRunning(false);
-      }
-    }
-  }
-
+  const upgrade =
+    "Stream rows, Explain and Stop require cursor support in the inspected app.";
   function format() {
     try {
       formatRef.current?.();
@@ -136,10 +106,10 @@ export const QueryTab = ({
     }
   }
 
-  async function copy(text: string) {
+  async function copy(text: string, notice = "Copied") {
     try {
       await navigator.clipboard.writeText(text);
-      setNotice("Copied");
+      setNotice(notice);
     } catch {
       setNotice("Clipboard unavailable");
     }
@@ -152,7 +122,7 @@ export const QueryTab = ({
     setShowHistory(false);
   }
   const toggle = () => setShowHistory((visible) => !visible);
-  useImperativeHandle(onExecuteRef, () => run);
+  useImperativeHandle(onExecuteRef, () => () => void run(statement));
   useImperativeHandle(onClearRef, () => () => load(""));
   useImperativeHandle(onToggleHistoryRef, () => toggle);
 
@@ -163,13 +133,49 @@ export const QueryTab = ({
           type="button"
           className="sql-btn sql-run"
           disabled={!target || running || !statement}
-          onClick={() => run()}
+          onClick={() => run(statement)}
           title="Run SQL (Ctrl or ⌘ + Enter)"
         >
           <FiPlay />
           {running ? "Running…" : selected ? "Run selection" : "Run SQL"}
         </button>
-        <kbd>{navigator.platform.includes("Mac") ? "⌘" : "Ctrl"} + Enter</kbd>
+        {running && (result?.canStop ?? available) && (
+          <button
+            type="button"
+            className="sql-btn sql-stop"
+            disabled={stopping}
+            onClick={stop}
+          >
+            <FiSquare />
+            {stopping ? "Stopping…" : "Stop"}
+          </button>
+        )}
+        <button
+          type="button"
+          className="sql-btn"
+          disabled={!available || running || !statement}
+          onClick={() => run(statement, "cursor")}
+          title={
+            available
+              ? "Stream all rows from one read-only query on a snapshot"
+              : upgrade
+          }
+        >
+          <FiList /> Stream rows
+        </button>
+        <button
+          type="button"
+          className="sql-btn"
+          disabled={!available || running || !statement}
+          onClick={() => run(statement, "explain")}
+          title={
+            available
+              ? "Show the query plan for one read-only statement"
+              : upgrade
+          }
+        >
+          <FiGitBranch /> Explain
+        </button>
         <span role="status">{notice}</span>
         <div className="sql-actions">
           <button
@@ -231,14 +237,20 @@ export const QueryTab = ({
               <strong>SQL error</strong>
               <pre>{error}</pre>
             </div>
-          ) : results ? (
-            <QueryResults result={results} copy={copy} />
+          ) : result ? (
+            <QueryResults
+              key={result.runId}
+              result={result}
+              copy={copy}
+              canStream={available}
+            />
           ) : (
             <div className="sql-placeholder" role="status">
               <FiTerminal size={20} />
               {running
                 ? "Executing SQL…"
                 : "Run a statement to see its results."}
+              {!running && !!target && !available && <small>{upgrade}</small>}
             </div>
           )}
         </div>

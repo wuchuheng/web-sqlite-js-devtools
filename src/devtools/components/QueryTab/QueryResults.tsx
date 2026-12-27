@@ -1,43 +1,102 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useLayoutEffect } from "react";
 import { useGridWindow } from "../../hooks/useGridWindow";
-import {
-  FiChevronLeft,
-  FiChevronRight,
-  FiCopy,
-  FiDownload,
-} from "react-icons/fi";
-import type { ConsoleResult } from "../../services/databaseService";
-import { delimitedResults, displayValue, jsonResults } from "./values";
+import { FiChevronLeft, FiChevronRight } from "react-icons/fi";
+import type { SqlValue } from "../../../types/DB";
+import type { Result } from "./useQueryRun";
+import type { RowBatches } from "./batches";
+import { ResultActions } from "./ResultActions";
+import { displayValue } from "./values";
 
-function download(result: ConsoleResult, format: "csv" | "json") {
-  const data =
-    format === "csv" ? delimitedResults(result, ",") : jsonResults(result);
-  const type = format === "csv" ? "text/csv;charset=utf-8" : "application/json";
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(new Blob([data], { type }));
-  link.download = "query-results." + format;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+function useStreamRows(
+  batches: RowBatches | undefined,
+  start: number,
+  end: number,
+) {
+  const [window, setWindow] = useState<{ start: number; rows: SqlValue[][] }>({
+    start: 0,
+    rows: [],
+  });
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!batches || start === end) {
+      return undefined;
+    }
+    const controller = new AbortController();
+    const { signal } = controller;
+    void batches.range(start, end, signal).then(
+      (rows) => {
+        if (!signal.aborted) {
+          setWindow({ start, rows });
+          setError("");
+        }
+      },
+      (failure) => {
+        if (!signal.aborted) {
+          setError(String(failure));
+        }
+      },
+    );
+    return () => controller.abort();
+  }, [batches, start, end]);
+  return { ...window, error };
 }
 
 const pageSize = 100;
-type ResultProps = { result: ConsoleResult; copy: (text: string) => void };
-export function QueryResults({ result, copy }: ResultProps) {
+type ResultProps = {
+  result: Result;
+  copy: (text: string, notice?: string) => void;
+  canStream: boolean;
+};
+export function QueryResults({ result, copy, canStream }: ResultProps) {
   const [page, setPage] = useState(0);
-  const { columns, rows, duration, changes, lastInsertRowid, truncated } =
-    result;
+  const {
+    columns,
+    rows,
+    duration,
+    changes,
+    lastInsertRowid,
+    truncated,
+    batches,
+    done,
+    mode,
+  } = result;
+  const count = batches?.length ?? rows.length;
   const start = page * pageSize;
   const end = Math.min(start + pageSize, rows.length);
   const pageRows = useMemo(() => rows.slice(start, end), [rows, start, end]);
-  const grid = useGridWindow(pageRows, columns, 28);
+  const grid = useGridWindow(
+    batches ? count : pageRows,
+    columns,
+    28,
+    undefined,
+    true,
+  );
+  useLayoutEffect(() => {
+    if (grid.scroll.current && !batches) {
+      grid.scroll.current.scrollLeft = 0;
+    }
+  }, [grid.scroll, batches, page]);
+  const window = useStreamRows(
+    batches,
+    grid.indices[0] ?? 0,
+    (grid.indices.at(-1) ?? -1) + 1,
+  );
   return (
-    <section className="sql-results" aria-label="Query results">
+    <section
+      className="sql-results"
+      aria-label="Query results"
+      aria-busy={!done}
+      data-mode={mode}
+    >
       <div className="sql-tools">
-        <strong>Results</strong>
+        <strong>
+          {mode === "explain" ? "Query plan" : batches ? "Snapshot" : "Results"}
+        </strong>
         <span role="status">
-          {columns.length || rows.length
-            ? rows.length + (rows.length === 1 ? " row" : " rows")
+          {columns.length || count
+            ? count + (count === 1 ? " row" : " rows")
             : "Completed"}
+          {!done && " · Streaming…"}
           {truncated && " · Truncated"}
           {" · "}
           {duration.toFixed(2)} ms
@@ -46,46 +105,26 @@ export function QueryResults({ result, copy }: ResultProps) {
             && " · Last row ID " + String(lastInsertRowid)}
         </span>
         {columns.length > 0 && (
-          <div className="sql-actions">
-            <button
-              className="sql-btn"
-              type="button"
-              title="Copy results as tab-separated text"
-              onClick={() => copy(delimitedResults(result, "\t"))}
-            >
-              <FiCopy />
-              Copy
-            </button>
-            <button
-              className="sql-btn"
-              type="button"
-              title="Download results as CSV"
-              onClick={() => download(result, "csv")}
-            >
-              <FiDownload />
-              CSV
-            </button>
-            <button
-              className="sql-btn"
-              type="button"
-              title="Download columns and rows as JSON"
-              onClick={() => download(result, "json")}
-            >
-              <FiDownload />
-              JSON
-            </button>
-          </div>
+          <ResultActions copy={copy} scroll={grid.scroll} result={result} />
         )}
       </div>
+      {window.error && (
+        <p className="sql-note" role="alert">
+          {window.error}
+        </p>
+      )}
       {truncated && (
         <p className="sql-note">
-          Only the returned rows are shown and exported. Narrow your query for a
-          complete result.
+          Only the returned rows are shown and exported.{" "}
+          {canStream
+            ? "For the full result of a read-only query, choose Stream rows to start a new snapshot."
+            : "Narrow the query or upgrade the inspected app for streaming."}
         </p>
       )}
       {columns.length ? (
         <div
           className="sql-grid"
+          data-stream={!!batches}
           ref={grid.scroll}
           tabIndex={0}
           role="region"
@@ -101,41 +140,54 @@ export function QueryResults({ result, copy }: ResultProps) {
                 >
                   #
                 </th>
-                {columns.map((col, i) => (
+                {grid.headerBefore}
+                {grid.columnIndices.map((i) => (
                   <th
                     scope="col"
                     key={i}
-                    title={col}
+                    title={columns[i]}
+                    {...grid.column(i)}
                     style={{ width: grid.widths[i] }}
                   >
-                    {col}
+                    {columns[i]}
                   </th>
                 ))}
+                {grid.headerAfter}
               </tr>
             </thead>
             <tbody>
               {grid.before}
-              {grid.indices.map((i) => (
-                <tr key={i} {...grid.row(i)}>
-                  <th scope="row">{start + i + 1}</th>
-                  {pageRows[i].map((value, j) => {
-                    const text = displayValue(value);
-                    return (
-                      <td
-                        key={j}
-                        data-kind={value === null ? "null" : typeof value}
-                        title={text}
-                      >
-                        {text}
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
+              {grid.indices.map((i) => {
+                const row = batches
+                  ? window.rows[i - window.start]
+                  : pageRows[i];
+                return (
+                  <tr key={i} {...grid.row(i)}>
+                    <th scope="row">{start + i + 1}</th>
+                    {grid.cellBefore}
+                    {grid.columnIndices.map((j) => {
+                      const value = row?.[j];
+                      const text =
+                        value === undefined ? "" : displayValue(value);
+                      return (
+                        <td
+                          key={j}
+                          {...grid.column(j)}
+                          data-kind={value === null ? "null" : typeof value}
+                          title={text}
+                        >
+                          {text}
+                        </td>
+                      );
+                    })}
+                    {grid.cellAfter}
+                  </tr>
+                );
+              })}
               {grid.after}
             </tbody>
           </table>
-          {!rows.length && <p className="sql-note">No matching rows.</p>}
+          {!count && done && <p className="sql-note">No matching rows.</p>}
         </div>
       ) : (
         <p className="sql-note">The statement returned no rows.</p>

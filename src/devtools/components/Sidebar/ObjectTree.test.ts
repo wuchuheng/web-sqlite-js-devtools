@@ -1,4 +1,4 @@
-import { match, doesNotMatch } from "node:assert/strict";
+import { match, doesNotMatch, equal } from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -19,14 +19,14 @@ const objects: SchemaObject[] = [
   { name: "updated", type: "trigger", tableName: "orders", sql: null },
 ];
 
-function renderTree(id: string, search = "") {
+function renderTree(id: string, search = "", catalog = objects, selected = 0) {
   const tree = createElement(ObjectTree, {
     id,
     search,
-    objects,
+    objects: catalog,
     loading: false,
     counts: { "staging/2025": 0, "orders summary": 2 },
-    selected: id === "main:1" ? objects[0] : undefined,
+    selected: id === "main:1" ? catalog[selected] : undefined,
   });
   return renderToStaticMarkup(
     createElement(StaticRouter, { location: "/" }, tree),
@@ -40,6 +40,37 @@ test("each branch opens its own instance and keeps table names in one URL segmen
   match(active, /href="\/openedDB\/main:1\/tables\/table%3Astaging%2F2025"/);
   match(sibling, /href="\/openedDB\/frame:2\/tables\/table%3Astaging%2F2025"/);
   doesNotMatch(sibling, /main:1|aria-current/);
+});
+
+const catalog: SchemaObject[] = Array.from({ length: 1000 }, (_, i) => {
+  const name = "item_" + String(i).padStart(3, "0");
+  return { name, type: "table", tableName: name, sql: null };
+});
+
+test("large categories mount only the first 100 rows and keep exact counts", () => {
+  const tree = renderTree("frame:2", "", [...catalog, objects[2]]);
+  match(tree, /Tables <span>1000<\/span>/);
+  match(tree, /Views <span>1<\/span>/);
+  match(tree, /1–100/);
+  match(tree, /aria-label="Previous Tables page" disabled/);
+  match(tree, /aria-label="Next Tables page"/);
+  doesNotMatch(tree, /Next Views page|item_100/);
+  equal(tree.match(/class="db-object"/g)?.length, 101);
+});
+
+test("search covers the full catalog and hides controls for exactly 100 matches", () => {
+  const tree = renderTree("frame:2", "ITEM_9", catalog);
+  match(tree, /Tables <span>100<\/span>/);
+  match(tree, /title="item_999"/);
+  doesNotMatch(tree, /db-catalog-page|item_899/);
+});
+
+test("a selected object on a partial last page stays reachable", () => {
+  const tree = renderTree("main:1", "", catalog.slice(0, 908), 907);
+  match(tree, /901–908/);
+  match(tree, /aria-label="Next Tables page" disabled/);
+  match(tree, /title="item_907" aria-current="page"/);
+  equal(tree.match(/class="db-object"/g)?.length, 8);
 });
 
 test("object search includes non-table objects and only shows known row counts", () => {

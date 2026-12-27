@@ -46,9 +46,15 @@ function readPage() {
 }
 
 function report(message: PageMessage): void {
-  const detail = JSON.stringify(message, (_, value) =>
-    typeof value === "bigint" ? String(value) : value,
-  );
+  const detail = JSON.stringify(message, (_, value) => {
+    if (
+      (ArrayBuffer.isView(value) || value instanceof ArrayBuffer)
+      && value.byteLength > 1024
+    ) {
+      return "BLOB · " + value.byteLength + " B";
+    }
+    return typeof value === "bigint" ? String(value) : value;
+  });
   window.dispatchEvent(
     new CustomEvent("web-sqlite-devtools:report", { detail }),
   );

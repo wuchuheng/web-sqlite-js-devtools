@@ -332,6 +332,19 @@ test("only the selected document and live instance receive commands, replies and
         ok(response.error?.includes("selected database"));
       }
       equal(downloaded.length, 3);
+      Object.assign(db, {
+        export: async () => new File(["stable"], name + "-1.1.0.sqlite3"),
+      });
+      ok((await exportCurrent(target)).success);
+      equal(await resolveObjectURL(downloaded[3].href)?.text(), "stable");
+      Object.assign(db, {
+        export: async () => {
+          throw new Error("snapshot failed");
+        },
+      });
+      equal((await exportCurrent(target)).success, false);
+      equal(downloaded.length, 4);
+      Reflect.deleteProperty(db, "export");
     },
   );
 

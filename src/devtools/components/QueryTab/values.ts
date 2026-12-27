@@ -21,21 +21,19 @@ export function displayValue(value: SqlValue) {
   return String(value);
 }
 
+export function encodeValue(_key: string, value: unknown) {
+  if (typeof value === "bigint") {
+    return { $integer: String(value) };
+  }
+  if (value instanceof Uint8Array || value instanceof ArrayBuffer) {
+    return { $blob: hex(value) };
+  }
+  return value;
+}
+
 // Keep the positional rows so identical column names cannot overwrite one another.
 export function jsonResults({ columns, rows }: Grid) {
-  return JSON.stringify(
-    { columns, rows },
-    (_, value) => {
-      if (typeof value === "bigint") {
-        return { $integer: String(value) };
-      }
-      if (value instanceof Uint8Array || value instanceof ArrayBuffer) {
-        return { $blob: hex(value) };
-      }
-      return value;
-    },
-    2,
-  );
+  return JSON.stringify({ columns, rows }, encodeValue, 2);
 }
 
 function field(value: SqlValue) {
@@ -60,7 +58,9 @@ export function delimitedResults(
   { columns, rows }: Grid,
   separator: "," | "\t",
 ) {
-  return [columns, ...rows]
-    .map((row) => row.map(field).join(separator))
-    .join("\r\n");
+  return delimitedRows([columns, ...rows], separator);
+}
+
+export function delimitedRows(rows: SqlValue[][], separator: "," | "\t") {
+  return rows.map((row) => row.map(field).join(separator)).join("\r\n");
 }

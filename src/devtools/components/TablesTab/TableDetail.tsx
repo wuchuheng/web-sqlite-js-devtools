@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   FiArrowDown,
@@ -18,21 +18,43 @@ import { databaseId } from "../../utils/databaseNames";
 import { PaginationBar } from "../TableTab/PaginationBar";
 import { ResizeHandle } from "../Shared";
 import { useExplorer } from "./ExplorerContext";
-import { cellText, rowText, rowQuery, type Order } from "./explorer";
+import { currentSelection } from "../../services/inspectionSession";
+import { useRowEditor } from "./RowEditor";
+import {
+  cellText,
+  decodePreview,
+  rowText,
+  rowQuery,
+  operators,
+  type ColumnFilter,
+  type Order,
+} from "./explorer";
 import { SchemaDDLView } from "./SchemaDDLView";
-import { SchemaTableView } from "./SchemaTableView";
+import { SchemaDetails } from "./SchemaDetails";
+import "./tables.css";
 
 export const TableDetail = () => {
-  const { selected } = useExplorer();
+  const { selected, objects, open } = useExplorer();
   if (!selected) {
     return null;
   }
   if (selected.type === "trigger" || selected.type === "index") {
+    const owner = objects.find(
+      (o) =>
+        (o.type === "table" || o.type === "view")
+        && o.name === selected.tableName,
+    );
     return (
       <div className="db-object-ddl">
         <h2>
           {selected.type === "index" ? "Index" : "Trigger"} on{" "}
-          {selected.tableName}
+          {owner ? (
+            <button className="db-action" onClick={() => open(owner)}>
+              {owner.name || '""'}
+            </button>
+          ) : (
+            selected.tableName
+          )}
         </h2>
         {selected.sql ? (
           <SchemaDDLView ddl={selected.sql} />
@@ -52,28 +74,110 @@ function DataGrid({ name, ddl }: { name: string; ddl: string | null }) {
   const [page, setPage] = useState(0);
   const [limit, setLimit] = useState(50);
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState("");
+  const [scope, setScope] = useState<ColumnFilter>();
+  const [filter, setFilter] = useState<{ text: string; field?: ColumnFilter }>({
+    text: "",
+  });
   const [order, setOrder] = useState<Order>();
   const [panel, setPanel] = useState<"schema" | "ddl">();
   const [width, setWidth] = useState(338);
   const [notice, setNotice] = useState("");
+  const key = JSON.stringify([
+    target?.documentId,
+    target?.instanceId,
+    revision,
+    name,
+  ]);
   const schema = useInspectedWindowRequest(
-    () => getTableSchema(target, name),
-    [revision, name],
+    async () => {
+      const response = await getTableSchema(target, name);
+      return { ...response, data: response.data && { ...response.data, key } };
+    },
+    [key],
     null,
   );
-  const columns = schema.data?.columns.map((c) => c.name) ?? [];
-  const { sql, params } = rowQuery(name, columns, filter, order);
+  const cols = schema.data?.columns.filter((c) => c.hidden !== 1) ?? [];
+  const columns = cols.map((c) => c.name);
+  const { sql, params } = rowQuery(
+    name,
+    columns,
+    filter.text,
+    order,
+    filter.field,
+    limit,
+  );
+  const countKey = JSON.stringify([key, schema.data?.stamp?.file, filter]);
+  const pageKey = JSON.stringify([countKey, order, limit, page]);
+  const previous = useRef<{
+    key: string;
+    total: number;
+    selection: ReturnType<typeof currentSelection>;
+  }>();
   const { data, isLoading, error, reload } = useInspectedWindowRequest(
-    () => queryTableData(target, sql, limit, page * limit, params),
-    [sql, filter, page, limit, revision],
+    async () => {
+      if (!columns.length) {
+        throw new Error("This object has no visible columns.");
+      }
+      const selection = currentSelection(target);
+      const knownTotal =
+        schema.data?.stamp?.kind === "table"
+        && previous.current?.key === countKey
+        && previous.current.selection === selection
+          ? previous.current.total
+          : undefined;
+      const response = await queryTableData(
+        target,
+        sql,
+        limit,
+        page * limit,
+        params,
+        knownTotal,
+      );
+      if (response.success && response.data) {
+        previous.current = {
+          key: countKey,
+          total: response.data.total,
+          selection,
+        };
+      }
+      return {
+        ...response,
+        data: response.data && {
+          ...response.data,
+          ...decodePreview(response.data.rows),
+          pageKey,
+        },
+      };
+    },
+    [pageKey],
     null,
-    { enabled: !!schema.data },
+    { enabled: schema.data?.key === key },
   );
-  const busy = isLoading || schema.isLoading;
-  const fields = data?.columns.length ? data.columns : columns;
+  const busy =
+    isLoading
+    || schema.isLoading
+    || (!error && !schema.error && data?.pageKey !== pageKey);
+  const fields = columns.length ? columns : (data?.columns ?? []);
   const rows = data?.rows ?? [];
-  const grid = useGridWindow(rows, fields, 28);
+  const grid = useGridWindow(
+    rows,
+    fields,
+    28,
+    cols.map((c) => c.type),
+    true,
+  );
+  const editor = useRowEditor(
+    target,
+    name,
+    schema.data,
+    revision,
+    busy || !!error || !!schema.error,
+    (operation) => {
+      setNotice(operation + " succeeded");
+      previous.current = undefined;
+      refresh();
+    },
+  );
   const total = data?.total ?? 0;
   useEffect(() => {
     if (!busy && data && page > 0 && page * limit >= data.total) {
@@ -97,7 +201,7 @@ function DataGrid({ name, ddl }: { name: string; ddl: string | null }) {
   };
   const apply = (value: string) => {
     setPage(0);
-    setFilter(value);
+    setFilter({ text: value, field: scope });
   };
   const sort = (column: string) => {
     setPage(0);
@@ -113,37 +217,103 @@ function DataGrid({ name, ddl }: { name: string; ddl: string | null }) {
   return (
     <div className="db-data">
       <div className="db-data-actions">
-        <form
-          className="db-search"
-          onSubmit={(e) => {
-            e.preventDefault();
-            apply(search);
+        <select
+          aria-label="Filter column"
+          disabled={editor.locked}
+          value={scope ? columns.indexOf(scope.column) : ""}
+          onChange={(e) => {
+            const value = e.target.value;
+            const next =
+              value === ""
+                ? undefined
+                : {
+                    column: columns[Number(value)],
+                    operator: "contains" as const,
+                  };
+            setScope(next);
+            setFilter({ text: search, field: next });
+            setPage(0);
           }}
         >
-          <FiSearch />
-          <input
-            type="search"
-            aria-label="Filter rows"
-            placeholder="Filter rows"
-            value={search}
+          <option value="">All columns</option>
+          {columns.map((name, i) => (
+            <option key={name} value={i}>
+              {name || '""'}
+            </option>
+          ))}
+        </select>
+        {scope && (
+          <select
+            aria-label="Filter operator"
+            disabled={editor.locked}
+            value={scope.operator}
             onChange={(e) => {
-              setSearch(e.target.value);
-              if (!e.target.value) {
-                apply("");
-              }
+              const next = {
+                ...scope,
+                operator: e.target.value as ColumnFilter["operator"],
+              };
+              setScope(next);
+              setFilter({ text: search, field: next });
+              setPage(0);
             }}
-          />
-          <button
-            type="submit"
-            className="db-icon"
-            aria-label="Apply filter"
-            title="Apply filter (Enter)"
           >
-            <FiFilter />
+            {operators.map((operator) => (
+              <option key={operator}>{operator}</option>
+            ))}
+          </select>
+        )}
+        {!scope?.operator.startsWith("IS ") && (
+          <form
+            className="db-search"
+            onSubmit={(e) => {
+              e.preventDefault();
+              apply(search);
+            }}
+          >
+            <FiSearch />
+            <input
+              disabled={editor.locked}
+              type="search"
+              aria-label="Filter rows"
+              placeholder="Filter rows"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                if (!e.target.value) {
+                  apply("");
+                }
+              }}
+            />
+            <button
+              disabled={editor.locked}
+              type="submit"
+              className="db-icon"
+              aria-label="Apply filter"
+              title="Apply filter (Enter)"
+            >
+              <FiFilter />
+            </button>
+          </form>
+        )}
+        {scope && (
+          <button
+            className="db-icon"
+            aria-label="Clear column filter"
+            disabled={editor.locked}
+            onClick={() => {
+              setScope(undefined);
+              setSearch("");
+              setFilter({ text: "" });
+              setPage(0);
+            }}
+          >
+            <FiX />
           </button>
-        </form>
+        )}
+        {editor.add}
         <button
           className="db-action"
+          disabled={editor.locked}
           title="Open SELECT in Query"
           aria-label="Open SELECT in Query"
           onClick={() =>
@@ -173,6 +343,13 @@ function DataGrid({ name, ddl }: { name: string; ddl: string | null }) {
           </button>
         </div>
       </div>
+      {editor.controls}
+      {!!data?.omitted.size && (
+        <small className="db-edit-hint">
+          Large BLOBs show their byte length. These rows are read only and
+          cannot be copied in full.
+        </small>
+      )}
       <div className="db-data-body">
         <div className="db-data-left">
           <div className="db-scroll" aria-busy={busy} ref={grid.scroll}>
@@ -192,12 +369,15 @@ function DataGrid({ name, ddl }: { name: string; ddl: string | null }) {
                 >
                   <thead>
                     <tr>
-                      {fields.map((column, i) => {
+                      {grid.headerBefore}
+                      {grid.columnIndices.map((i) => {
+                        const column = fields[i];
                         const direction =
                           order?.column === column ? order.direction : null;
                         return (
                           <th
                             key={column}
+                            {...grid.column(i)}
                             style={{ width: grid.widths[i] }}
                             scope="col"
                             aria-sort={
@@ -209,17 +389,11 @@ function DataGrid({ name, ddl }: { name: string; ddl: string | null }) {
                             }
                           >
                             <button
+                              disabled={editor.locked}
                               title={"Sort by " + column}
                               onClick={() => sort(column)}
                             >
-                              {column || '""'}{" "}
-                              <small>
-                                {
-                                  schema.data?.columns.find(
-                                    (c) => c.name === column,
-                                  )?.type
-                                }
-                              </small>
+                              {column || '""'} <small>{cols[i]?.type}</small>
                               {direction === "asc" ? (
                                 <FiArrowUp />
                               ) : direction === "desc" ? (
@@ -229,26 +403,58 @@ function DataGrid({ name, ddl }: { name: string; ddl: string | null }) {
                           </th>
                         );
                       })}
+                      {grid.headerAfter}
                     </tr>
                   </thead>
                   <tbody>
+                    {editor.inserting && (
+                      <tr className="db-new-row">
+                        {grid.cellBefore}
+                        {grid.columnIndices.map((j) => (
+                          <td key={j} {...grid.column(j)}>
+                            {editor.cell(cols[j])}
+                          </td>
+                        ))}
+                        {grid.cellAfter}
+                      </tr>
+                    )}
                     {grid.before}
                     {grid.indices.map((i) => (
                       <tr key={i} {...grid.row(i)}>
-                        {fields.map((column, j) => {
+                        {grid.cellBefore}
+                        {grid.columnIndices.map((j) => {
+                          const column = fields[j];
                           const row = rows[i];
+                          if (editor.editing(row)) {
+                            return (
+                              <td key={column} {...grid.column(j)}>
+                                {editor.cell(cols[j])}
+                              </td>
+                            );
+                          }
                           const value = row[column];
-                          const text = cellText(value, true);
+                          const omitted = data?.omitted.get(i);
+                          const bytes = omitted?.get(column);
+                          const text = bytes
+                            ? "BLOB · " + bytes + " B"
+                            : cellText(value, true);
                           return (
-                            <td key={column}>
-                              {!j && (
+                            <td key={column} {...grid.column(j)}>
+                              {j === grid.columnIndices[0]
+                                && editor.edit(row, page * limit + i + 1)}
+                              {j === grid.columnIndices[0] && (
                                 <button
                                   type="button"
                                   className="db-copy-row"
+                                  disabled={!!omitted}
                                   aria-label={
                                     "Copy row " + (page * limit + i + 1)
                                   }
-                                  title="Copy row as JSON"
+                                  title={
+                                    omitted
+                                      ? "This row contains a large BLOB."
+                                      : "Copy row as JSON"
+                                  }
                                   onClick={() => copy(rowText(row), "Row")}
                                 >
                                   <FiCopy />
@@ -257,22 +463,30 @@ function DataGrid({ name, ddl }: { name: string; ddl: string | null }) {
                               <button
                                 type="button"
                                 className="db-cell"
+                                disabled={!!bytes}
                                 aria-label={
-                                  "Copy "
+                                  (bytes ? "Read-only " : "Copy ")
                                   + column
                                   + " cell, row "
                                   + (page * limit + i + 1)
                                 }
                                 data-kind={
-                                  value === null
-                                    ? "null"
-                                    : value === ""
-                                      ? "empty"
-                                      : typeof value === "object"
-                                        ? "blob"
-                                        : typeof value
+                                  bytes
+                                    ? "blob"
+                                    : value === null
+                                      ? "null"
+                                      : value === ""
+                                        ? "empty"
+                                        : typeof value === "object"
+                                          ? "blob"
+                                          : typeof value
                                 }
-                                title={text + " · Click to copy"}
+                                title={
+                                  text
+                                  + (bytes
+                                    ? " · Read only"
+                                    : " · Click to copy")
+                                }
                                 onClick={() => copy(cellText(value), "Cell")}
                               >
                                 {text}
@@ -280,16 +494,17 @@ function DataGrid({ name, ddl }: { name: string; ddl: string | null }) {
                             </td>
                           );
                         })}
+                        {grid.cellAfter}
                       </tr>
                     ))}
                     {grid.after}
                   </tbody>
                 </table>
-                {!data?.rows.length && (
+                {!editor.inserting && !data?.rows.length && (
                   <p className="db-empty-grid">
                     {busy
                       ? "Loading rows…"
-                      : filter
+                      : filter.text || filter.field
                         ? "No matching rows"
                         : "No rows"}
                   </p>
@@ -301,7 +516,7 @@ function DataGrid({ name, ddl }: { name: string; ddl: string | null }) {
             page={page}
             total={total}
             limit={limit}
-            loading={busy}
+            loading={busy || editor.locked}
             onPageChange={setPage}
             onLimitChange={(n) => {
               setPage(0);
@@ -336,7 +551,11 @@ function DataGrid({ name, ddl }: { name: string; ddl: string | null }) {
             </header>
             <div className="db-scroll">
               {panel === "schema" ? (
-                <SchemaTableView columns={schema.data?.columns ?? []} />
+                <SchemaDetails
+                  name={name}
+                  columns={schema.data?.columns ?? []}
+                  onDDL={() => setPanel("ddl")}
+                />
               ) : (
                 <SchemaDDLView ddl={ddl ?? schema.data?.ddl ?? ""} />
               )}

@@ -11,6 +11,7 @@ import {
 import { DatabasePreview } from "../OPFSBrowser/DatabasePreview";
 import { CreatedAt, useCreationTimes } from "../CreatedAt";
 import { DevelopmentTools } from "./DevelopmentTools";
+import { CompareSchema } from "./CompareSchema";
 import { UpgradeNotice } from "./UpgradeNotice";
 import { VersionDetails } from "./VersionDetails";
 import { versionFile, versionLabel } from "./versions";
@@ -40,6 +41,10 @@ export const MigrationTab = () => {
   const [inspected, setInspected] = useState<string>();
   const [preview, setPreview] = useState<{ scope: OpfsScope; path: string }>();
   const [showTools, setShowTools] = useState(false);
+  const [comparison, setComparison] = useState<{
+    scope: OpfsScope;
+    revision: number;
+  }>();
   const [notice, setNotice] = useState("");
 
   const entries = history.data;
@@ -86,6 +91,15 @@ export const MigrationTab = () => {
           <span>
             {total} {total === 1 ? "migration" : "migrations"}
           </span>
+        )}
+        {entries.length > 1 && (
+          <button
+            className="db-action"
+            disabled={!ready || !scope || storage.isLoading}
+            onClick={() => scope && setComparison({ scope, revision })}
+          >
+            Compare schema
+          </button>
         )}
         <button
           type="button"
@@ -196,6 +210,18 @@ export const MigrationTab = () => {
       {preview && (
         <DatabasePreview {...preview} onClose={() => setPreview(undefined)} />
       )}
+      {comparison
+        && selected
+        && entries.length > 1
+        && comparison.revision === revision
+        && target.instanceId === comparison.scope.target.instanceId && (
+          <CompareSchema
+            entries={entries}
+            selected={selected}
+            scope={comparison.scope}
+            close={() => setComparison(undefined)}
+          />
+        )}
     </section>
   );
 };

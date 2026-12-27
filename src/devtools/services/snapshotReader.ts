@@ -1,12 +1,17 @@
 import init, { type SqlValue } from "@sqlite.org/sqlite-wasm";
+import { openBlob } from "./blobVfs";
 
-export async function createReader(bytes: Uint8Array) {
-  const { capi, oo1, wasm } = await init();
-  const db = new oo1.DB(":memory:", "c");
+export async function createReader(bytes: Uint8Array | Blob) {
+  const sqlite = await init();
+  const { capi, oo1, wasm } = sqlite;
+  const db =
+    bytes instanceof Blob
+      ? openBlob(sqlite, bytes)
+      : new oo1.DB(":memory:", "c");
   let deadline = performance.now() + 5000;
   try {
     // An untouched SQLite file can be zero bytes until the first write.
-    if (bytes.length) {
+    if (bytes instanceof Uint8Array && bytes.length) {
       db.checkRc(
         capi.sqlite3_deserialize(
           db,
@@ -32,7 +37,8 @@ export async function createReader(bytes: Uint8Array) {
         db,
         (_, op, name) =>
           allowed.has(op)
-          || (op === capi.SQLITE_PRAGMA && name === "table_info")
+          || (op === capi.SQLITE_PRAGMA
+            && (name === "table_info" || name === "table_xinfo"))
             ? capi.SQLITE_OK
             : capi.SQLITE_DENY,
         0,

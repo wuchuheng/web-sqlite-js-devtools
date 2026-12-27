@@ -94,7 +94,9 @@ function SnapshotLoader({ scope, path }: PreviewProps) {
   }>();
   const [error, setError] = useState("");
   const [attempt, retry] = useState(0);
+  const [progress, setProgress] = useState(0);
   useEffect(() => {
+    const controller = new AbortController();
     let disposed = false;
     let opened: FileSnapshot | undefined;
     async function start() {
@@ -104,7 +106,10 @@ function SnapshotLoader({ scope, path }: PreviewProps) {
         if (disposed) {
           return;
         }
-        opened = await openSnapshot(source, path);
+        opened = await openSnapshot(source, path, {
+          signal: controller.signal,
+          onProgress: setProgress,
+        });
         if (disposed) {
           opened.close();
         } else {
@@ -121,6 +126,7 @@ function SnapshotLoader({ scope, path }: PreviewProps) {
     void start();
     return () => {
       disposed = true;
+      controller.abort();
       opened?.close();
     };
   }, [attempt, source, path]);
@@ -132,6 +138,7 @@ function SnapshotLoader({ scope, path }: PreviewProps) {
         <button
           onClick={() => {
             setError("");
+            setProgress(0);
             retry((n) => n + 1);
           }}
         >
@@ -144,7 +151,10 @@ function SnapshotLoader({ scope, path }: PreviewProps) {
     <SnapshotWorkspace {...session} path={path} />
   ) : (
     <p className="snapshot-status" role="status">
-      Opening a read-only snapshot…
+      Opening a read-only snapshot…{" "}
+      {progress > 0 && (
+        <progress aria-label="Snapshot copied" value={progress} max={100} />
+      )}
     </p>
   );
 }

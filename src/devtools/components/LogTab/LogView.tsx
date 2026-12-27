@@ -1,11 +1,24 @@
 import { useMemo, useState } from "react";
-import { FiActivity, FiPause, FiPlay, FiTrash2 } from "react-icons/fi";
+import {
+  FiActivity,
+  FiDownload,
+  FiPause,
+  FiPlay,
+  FiTrash2,
+} from "react-icons/fi";
 import { useNavigate } from "react-router-dom";
-import { clearLogs } from "../../services/inspectionSession";
+import {
+  clearLogs,
+  logLimit,
+  setLogLimit,
+  logLimits,
+} from "../../services/inspectionSession";
 import { useDatabases } from "../../contexts/DatabaseRefreshContext";
 import { useLogStreaming, type LogEntry } from "../../hooks/useLogStreaming";
 import { databaseId } from "../../utils/databaseNames";
 import { activity, matches, type Filters } from "./activity";
+import { downloadBlob } from "../../services/download";
+import { exportLogs } from "./exportLogs";
 import { LogFilter } from "./LogFilter";
 import { LogList } from "./LogList";
 import "./monitor.css";
@@ -62,6 +75,37 @@ export const LogView = () => {
             <option key={value}>{value}</option>
           ))}
         </select>
+        <label>
+          Keep{" "}
+          <select
+            aria-label="Log retention"
+            value={logLimit()}
+            onChange={(event) => {
+              const limit = Number(event.target.value);
+              setLogLimit(limit);
+              setPaused((previous) => previous?.slice(-limit));
+            }}
+          >
+            {logLimits.map((limit) => (
+              <option key={limit} value={limit}>
+                {limit}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button
+          type="button"
+          disabled={!visible.length}
+          title="Download matching events. SQL and parameters may contain sensitive data."
+          onClick={() =>
+            downloadBlob(
+              exportLogs(visible.map((row) => row.entry)),
+              "connection-log.json",
+            )
+          }
+        >
+          <FiDownload /> Export JSON
+        </button>
         <button
           type="button"
           onClick={() => setPaused(paused ? undefined : logs)}

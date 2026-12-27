@@ -45,7 +45,7 @@ export type ServiceResponse<T> = {
 };
 
 /**
- * Column information from PRAGMA table_info
+ * Column information from PRAGMA table_xinfo
  */
 export type ColumnInfo = {
   cid: number; // Column ID (0-indexed)
@@ -54,12 +54,19 @@ export type ColumnInfo = {
   notnull: number; // 1 if NOT NULL, 0 otherwise
   dflt_value: SqlValue | undefined; // Default value (null if none)
   pk: number; // 1 if PRIMARY KEY, 0 otherwise
+  hidden: number;
 };
 
 /**
  * Table schema with columns and DDL
  */
 export type TableSchema = {
+  stamp?: {
+    file: string;
+    schemaVersion: number;
+    kind: string;
+    canWrite: boolean;
+  };
   columns: ColumnInfo[];
   ddl: string; // Complete CREATE TABLE SQL
 };
@@ -154,6 +161,7 @@ type Command =
       sql: string;
       limit: number;
       offset: number;
+      knownTotal?: number;
       params?: SQLParams;
     }
   | { type: "exec"; sql: string; params?: SQLParams }
@@ -434,8 +442,7 @@ async function inspectDatabase(
         const escapeIdentifier = (identifier: string): string => {
           return `"${identifier.replace(/"/g, '""')}"`;
         };
-        // Get column details from PRAGMA table_info
-        const pragmaSql = `PRAGMA table_xinfo(${escapeIdentifier(tblName)})`;
+        const pragmaSql = `PRAGMA main.table_xinfo(${escapeIdentifier(tblName)})`;
         const columnRows = await query(pragmaSql);
 
         // Normalize to ColumnInfo format
@@ -447,15 +454,27 @@ async function inspectDatabase(
             notnull: Number(row.notnull ?? 0),
             dflt_value: row.dflt_value as SqlValue | undefined,
             pk: Number(row.pk ?? 0),
+            hidden: Number(row.hidden ?? 0),
           }),
         );
 
         const ddlRows = await query(
-          "SELECT sql FROM sqlite_master WHERE type IN ('table','view') AND name = ?",
+          "SELECT sql FROM main.sqlite_schema WHERE type IN ('table','view') AND name = ?",
           [tblName],
         );
         const ddl = String(ddlRows[0]?.sql ?? "");
-        return ok({ columns, ddl });
+        const [stamp] = await query(
+          "SELECT d.file, s.schema_version AS schemaVersion, t.type AS kind FROM pragma_database_list d, pragma_schema_version s, pragma_table_list t WHERE d.name='main' AND t.schema='main' AND t.name=?",
+          [tblName],
+        );
+        return ok({
+          columns,
+          ddl,
+          stamp:
+            stamp?.file && Number.isSafeInteger(stamp.schemaVersion)
+              ? { ...stamp, canWrite: typeof db.transaction === "function" }
+              : undefined,
+        });
       }
       case "rows": {
         const { sql, limit, offset, params } = command;
@@ -468,11 +487,18 @@ async function inspectDatabase(
         ) {
           throw new Error("Invalid page size or offset");
         }
-        const countRows = await query(
-          `SELECT COUNT(*) as total FROM (${sql})`,
-          params,
-        );
-        const total = Number(countRows[0]?.total ?? 0);
+        const { knownTotal } = command;
+        const total =
+          typeof db.onChange === "function"
+          && knownTotal !== undefined
+          && Number.isSafeInteger(knownTotal)
+          && knownTotal >= 0
+            ? knownTotal
+            : Number(
+                (
+                  await query(`SELECT COUNT(*) as total FROM (${sql})`, params)
+                )[0]?.total ?? 0,
+              );
         const rows = await query(
           `SELECT * FROM (${sql}) LIMIT ${limit} OFFSET ${offset}`,
           params,
@@ -638,7 +664,8 @@ export const queryTableData = (
   limit: number,
   offset: number,
   params?: SQLParams,
-) => request(target, { type: "rows", sql, limit, offset, params });
+  knownTotal?: number,
+) => request(target, { type: "rows", sql, limit, offset, params, knownTotal });
 
 export const execSQL = (target: Target, sql: string, params?: SQLParams) =>
   request(target, { type: "exec", sql, ...(params && { params }) });
@@ -947,17 +974,25 @@ async function saveFile(
         }
         const segments = filePath.split("/");
         const filename = segments.pop()!;
-        let dir = await navigator.storage.getDirectory();
-        for (const segment of segments) {
-          dir = await dir.getDirectoryHandle(segment);
-        }
-        const file = await (await dir.getFileHandle(filename)).getFile();
-        if (exportName) {
-          const [main] = await db.query<{ file: string }>(
-            "SELECT file FROM pragma_database_list WHERE name='main'",
-          );
-          if (main?.file.replace(/^\//, "") !== filePath) {
+        let file: File;
+        if (exportName && typeof db.export === "function") {
+          file = await db.export();
+          if (file.name !== exportName) {
             throw new Error("The current migration changed. Export again.");
+          }
+        } else {
+          let dir = await navigator.storage.getDirectory();
+          for (const segment of segments) {
+            dir = await dir.getDirectoryHandle(segment);
+          }
+          file = await (await dir.getFileHandle(filename)).getFile();
+          if (exportName) {
+            const [main] = await db.query<{ file: string }>(
+              "SELECT file FROM pragma_database_list WHERE name='main'",
+            );
+            if (main?.file.replace(/^\//, "") !== filePath) {
+              throw new Error("The current migration changed. Export again.");
+            }
           }
         }
         if (resolve() !== db) {

@@ -311,3 +311,22 @@
     display: none;
   }
 }
+
+.sql-console button.sql-stop {
+  color: var(--danger);
+  border-color: currentColor;
+}
+.sql-grid[data-stream="true"] :is(th, td) {
+  height: 28px;
+  white-space: nowrap;
+  line-height: 17px;
+}
+.sql-grid :is(th, td)[aria-hidden="true"] {
+  min-width: 0;
+  max-width: none;
+}
+.sql-placeholder small {
+  max-width: 46ch;
+  text-align: center;
+  font-size: 11px;
+}

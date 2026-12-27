@@ -1,6 +1,8 @@
+import { useEffect, useState } from "react";
 import { Outlet, useParams } from "react-router-dom";
 import { FiRefreshCw } from "react-icons/fi";
 import { SqlText } from "../../utils/sqlHighlighter";
+import { CatalogPage } from "../Shared/CatalogPage";
 import { useExplorer } from "./ExplorerContext";
 import { OpenedTableTabs } from "./OpenedTableTabs";
 import { categories } from "../Sidebar/DatabaseList";
@@ -11,6 +13,18 @@ export const TablesTab = () => {
   const { opened, objects, loading, error, refresh, open, selected } =
     useExplorer();
   const missing = tableName && !selected && !loading;
+  // Closing the last object empties "opened" before the inventory remounts.
+  const [lastKey, setLastKey] = useState<string>();
+  const selectedKey = selected && objectKey(selected);
+  useEffect(() => {
+    if (selectedKey) {
+      setLastKey(selectedKey);
+    }
+  }, [selectedKey]);
+  const recent =
+    !selected && lastKey
+      ? objects.find((item) => objectKey(item) === lastKey)
+      : opened.at(-1);
   return (
     <div className="db-tables">
       {!!opened.length && <OpenedTableTabs />}
@@ -56,22 +70,28 @@ export const TablesTab = () => {
                 <h3>
                   {label} <span>{group.length}</span>
                 </h3>
-                {group.map((item) => (
-                  <button key={objectKey(item)} onClick={() => open(item)}>
-                    <Icon />
-                    <span>{item.name || '""'}</span>
-                    {item.tableName !== item.name && (
-                      <small>{item.tableName}</small>
-                    )}
-                    <code>
-                      {item.sql ? (
-                        <SqlText sql={item.sql} inline />
-                      ) : (
-                        "Automatic index"
+                <CatalogPage label={label} items={group} selected={recent}>
+                  {(item) => (
+                    <button
+                      key={objectKey(item)}
+                      title={item.name}
+                      onClick={() => open(item)}
+                    >
+                      <Icon />
+                      <span>{item.name || '""'}</span>
+                      {item.tableName !== item.name && (
+                        <small>{item.tableName}</small>
                       )}
-                    </code>
-                  </button>
-                ))}
+                      <code>
+                        {item.sql ? (
+                          <SqlText sql={item.sql} inline />
+                        ) : (
+                          "Automatic index"
+                        )}
+                      </code>
+                    </button>
+                  )}
+                </CatalogPage>
               </section>
             );
           })}

@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { FiEye, FiGrid, FiList, FiZap } from "react-icons/fi";
+import { CatalogPage } from "../Shared/CatalogPage";
 import {
   objectKey,
   objectPath,
@@ -52,23 +53,30 @@ export function ObjectTree({
         <summary>
           {label} <span>{items.length}</span>
         </summary>
-        {items.map((item) => {
-          const key = objectKey(item);
-          const count = type === "table" ? counts?.[item.name] : undefined;
-          return (
-            <Link
-              className="db-object"
-              key={key}
-              title={item.name}
-              aria-current={item === selected ? "page" : undefined}
-              to={objectPath(id, key)}
-            >
-              <Icon />
-              <span>{item.name || '""'}</span>
-              {typeof count === "number" && <code>{count}</code>}
-            </Link>
-          );
-        })}
+        <CatalogPage
+          key={filter}
+          label={label}
+          items={items}
+          selected={selected}
+        >
+          {(item) => {
+            const key = objectKey(item);
+            const count = type === "table" ? counts?.[item.name] : undefined;
+            return (
+              <Link
+                className="db-object"
+                key={key}
+                title={item.name}
+                aria-current={item === selected ? "page" : undefined}
+                to={objectPath(id, key)}
+              >
+                <Icon />
+                <span>{item.name || '""'}</span>
+                {typeof count === "number" && <code>{count}</code>}
+              </Link>
+            );
+          }}
+        </CatalogPage>
       </details>
     );
   });

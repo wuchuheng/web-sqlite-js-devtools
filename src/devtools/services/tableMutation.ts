@@ -1,0 +1,129 @@
+import type { DatabaseTarget } from "@/shared/messages";
+import type { DBInterface, SqlValue } from "@/types/DB";
+import { inspectedWindowBridge } from "../bridge/inspectedWindow";
+import { currentSelection, selectedRevision } from "./inspectionSession";
+
+export type Change = {
+  table: string;
+  file: string;
+  ddl: string;
+  schemaVersion: number;
+  sql: string;
+  params: SqlValue[];
+};
+
+function encode(value: SqlValue) {
+  if (typeof value === "bigint") {
+    // Earlier debug loggers cannot JSON-encode bigint. The reviewed SQL
+    // converts this decimal binding to INTEGER inside SQLite.
+    return String(value);
+  }
+  if (value instanceof ArrayBuffer) {
+    value = new Uint8Array(value);
+  }
+  if (value instanceof Uint8Array) {
+    return { bytes: Array.from(value) };
+  }
+  return value;
+}
+
+// This function runs in the inspected document. One failed guard throws inside
+// the transaction, including a trigger that ignores the requested operation.
+async function mutate(
+  target: DatabaseTarget,
+  change: Omit<Change, "params"> & { params: ReturnType<typeof encode>[] },
+) {
+  const registry = window as unknown as Record<
+    symbol,
+    (name: string, id: string) => DBInterface | undefined
+  >;
+  const resolve = () =>
+    registry[Symbol.for("web-sqlite-devtools.resolve")]?.(
+      target.name,
+      target.instanceId,
+    );
+  const db = resolve();
+  const stale = "The database changed. Refresh and review this row again.";
+  if (!db?.transaction) {
+    return stale;
+  }
+  const params = change.params.map((value) =>
+    value && typeof value === "object" ? Uint8Array.from(value.bytes) : value,
+  );
+  try {
+    await db.transaction(async (tx) => {
+      if (resolve() !== db) {
+        throw new Error(stale);
+      }
+      const [schema] = await tx.query<{ schema_version: number }>(
+        "PRAGMA main.schema_version",
+      );
+      const databases = await tx.query<{ name: string; file: string }>(
+        "PRAGMA database_list",
+      );
+      const [object] = await tx.query<{ sql: string; kind: string }>(
+        "SELECT sql, p.type AS kind FROM main.sqlite_schema AS s JOIN pragma_table_list(?) AS p ON p.name = s.name AND p.schema='main' WHERE s.type='table' AND s.name=?",
+        [change.table, change.table],
+      );
+      if (
+        resolve() !== db
+        || databases.find((item) => item.name === "main")?.file !== change.file
+        || schema?.schema_version !== change.schemaVersion
+        || object?.kind !== "table"
+        || object.sql !== change.ddl
+      ) {
+        throw new Error(stale);
+      }
+      const result = await tx.exec(change.sql, params);
+      const changed =
+        result?.changes
+        ?? (await tx.query<{ n: number }>("SELECT changes() AS n"))[0]?.n;
+      if (Number(changed) !== 1) {
+        throw new Error(
+          "Expected exactly one matching row. Refresh and review the original values.",
+        );
+      }
+      if (resolve() !== db) {
+        throw new Error(stale);
+      }
+    });
+    return "";
+  } catch (error) {
+    return String(error);
+  }
+}
+
+export async function applyTableChange(
+  selection: DatabaseTarget,
+  revision: number,
+  change: Change,
+) {
+  if (
+    currentSelection(selection) !== selection
+    || selectedRevision(selection) !== revision
+  ) {
+    throw new Error(
+      "The selection changed. Refresh and review this row again.",
+    );
+  }
+  let failure;
+  try {
+    failure = await inspectedWindowBridge.execute({
+      options: { database: selection },
+      func: mutate,
+      args: [selection, { ...change, params: change.params.map(encode) }],
+    });
+  } catch {
+    throw new Error(
+      "Could not verify the outcome. Refresh and check the data before making another change.",
+    );
+  }
+  if (currentSelection(selection) !== selection) {
+    throw new Error(
+      "The selection changed. Check the original database before retrying.",
+    );
+  }
+  if (failure) {
+    throw new Error(failure);
+  }
+}

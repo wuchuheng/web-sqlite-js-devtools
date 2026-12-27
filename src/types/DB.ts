@@ -96,6 +96,7 @@ export interface PreparedStatement {
 
 /** Primary DB interface used by client code. */
 export interface DBInterface {
+  export?(options?: { signal?: AbortSignal }): Promise<File>;
   /**
    * Execute a SQL script (one or more statements) without returning rows.
    * Intended for migrations, schema setup, or bulk SQL execution.
@@ -168,7 +169,22 @@ export type ReleaseInfo = Pick<DatabaseInfo, "version" | "mode"> & {
 };
 
 export type DevTool = {
-  execute?(sql: string, params?: SQLParams): Promise<ConsoleResult>;
+  execute?(
+    sql: string,
+    params?: SQLParams,
+    options?: { signal?: AbortSignal },
+  ): Promise<ConsoleResult>;
+  openCursor?(
+    sql: string,
+    params?: SQLParams,
+    options?: { signal?: AbortSignal },
+  ): Promise<{
+    columns: string[];
+    fetch(
+      limit?: number,
+    ): Promise<{ rows: SqlValue[][]; duration: number; done: boolean }>;
+    close(): Promise<void>;
+  }>;
   getInfo?(): Promise<DatabaseInfo>;
   getReleases?(): Promise<ReleaseInfo[]>;
   previewSeed?(seedSQL: string): Promise<void>;

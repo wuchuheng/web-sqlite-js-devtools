@@ -62,6 +62,10 @@ assert.equal(first.callbacks.size, 1);
 first.callbacks.forEach((fn) => fn({ level: "info", data: 3n }));
 assert.equal(logs[0].message, "3");
 assert.equal(logs[0].instanceId, instanceId);
+first.callbacks.forEach((fn) =>
+  fn({ level: "debug", data: { bind: [new Uint8Array(1024 * 1024)] } }),
+);
+assert.deepEqual(logs[1].message, { bind: ["BLOB · 1048576 B"] });
 first.watchers.forEach((fn) => fn());
 assert.deepEqual(changes, [instanceId]);
 

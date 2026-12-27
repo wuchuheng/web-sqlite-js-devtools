@@ -111,6 +111,14 @@ test("snapshot schema and full-table filtering handle quoted identifiers and lit
     equal(query("%_")[0].id, pageSize + 1);
     equal(query("') OR 1=1 --").length, 0);
     equal(query("").length, pageSize);
+    db.exec(
+      "CREATE TABLE samples(v BLOB); INSERT INTO samples VALUES(zeroblob(10485760))",
+    );
+    equal(
+      db.prepare(filterQuery("samples", ["v"], "")).get()?.v,
+      "BLOB · 10485760 B",
+    );
+    equal(db.prepare(filterQuery("samples", ["v"], "BLOB")).all().length, 0);
   } finally {
     db.close();
   }

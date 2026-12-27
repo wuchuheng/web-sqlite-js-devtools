@@ -23,38 +23,49 @@ export function SnapshotGrid({
   types?: string[];
   offset?: number;
 }) {
-  const grid = useGridWindow(result.rows, result.columns, 38, types);
+  const grid = useGridWindow(result.rows, result.columns, 38, types, true);
   return (
     <div className="snapshot-scroll" ref={grid.scroll}>
       <table className="snapshot-grid" {...grid.table}>
         <thead>
           <tr>
-            <th>#</th>
-            {result.columns.map((name, i) => (
-              <th key={i} title={name} style={{ width: grid.widths[i] }}>
-                {name}
+            <th aria-hidden="true">#</th>
+            {grid.headerBefore}
+            {grid.columnIndices.map((i) => (
+              <th
+                key={i}
+                {...grid.column(i)}
+                title={result.columns[i]}
+                style={{ width: grid.widths[i] }}
+              >
+                {result.columns[i]}
                 {types?.[i] && <small>{types[i].toLowerCase()}</small>}
               </th>
             ))}
+            {grid.headerAfter}
           </tr>
         </thead>
         <tbody>
           {grid.before}
           {grid.indices.map((i) => (
             <tr key={i} {...grid.row(i)}>
-              <td>{offset + i + 1}</td>
-              {result.rows[i].map((value, j) => {
+              <td aria-hidden="true">{offset + i + 1}</td>
+              {grid.cellBefore}
+              {grid.columnIndices.map((j) => {
+                const value = result.rows[i][j];
                 const text = cellText(value, true);
                 return (
                   <td
                     title={text}
                     key={j}
+                    {...grid.column(j)}
                     data-kind={value === null ? "null" : typeof value}
                   >
                     {text}
                   </td>
                 );
               })}
+              {grid.cellAfter}
             </tr>
           ))}
           {grid.after}
@@ -137,13 +148,13 @@ export function SnapshotTables({
   const offset = page * pageSize;
   const rows = useRows(
     database,
-    view === "Data" && (!filter || columns.length)
+    view === "Data" && columns.length
       ? sql + " LIMIT " + pageSize + " OFFSET " + offset
       : "",
     searching ? 150 : 0,
   );
   const data = view === "Schema" ? schema : rows;
-  const error = data?.error || total?.error || (searching && schema?.error);
+  const error = data?.error || total?.error || schema?.error;
 
   return (
     <div className="snapshot-pane">

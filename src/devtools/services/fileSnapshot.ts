@@ -20,11 +20,12 @@ export type FileSnapshot = {
 export async function openSnapshot(
   scope: OpfsScope,
   path: string,
+  options: ReadOptions = {},
 ): Promise<FileSnapshot> {
   if (!inScope(scope, path) || !isSQLite(path)) {
     throw new Error("Select a SQLite file from the current database.");
   }
-  return readSnapshot(scope, path);
+  return readSnapshot(scope, path, options);
 }
 
 // beta.1 omits createdAt from getReleases(). Only the fixed metadata file
@@ -85,48 +86,111 @@ export async function readCreationTimes(snapshot: {
   return times;
 }
 
+type ReadOptions = {
+  signal?: AbortSignal;
+  onProgress?: (percent: number) => void;
+};
+
+// A later getFile() might refer to different bytes. Hold one File until the last range.
+async function capture(
+  path: string,
+  id: string,
+  offset: number,
+  metadata: boolean,
+) {
+  const world = globalThis as unknown as Record<
+    symbol,
+    Map<string, { file: File; timer: number }>
+  >;
+  const files = (world[Symbol.for("web-sqlite-devtools.capture")] ??=
+    new Map());
+  const previous = files.get(id);
+  clearTimeout(previous?.timer);
+  files.delete(id);
+  if (offset < 0) {
+    return { base64: "", size: 0 };
+  }
+  try {
+    let file = previous?.file;
+    if (!file) {
+      if (offset !== 0) {
+        throw new Error("The snapshot expired. Retry to read a new copy.");
+      }
+      const parts = path.split("/");
+      const name = parts.pop()!;
+      let dir = await navigator.storage.getDirectory();
+      for (const part of parts) {
+        dir = await dir.getDirectoryHandle(part);
+      }
+      file = await (await dir.getFileHandle(name)).getFile();
+      if (metadata && file.size > 32 * 1024 * 1024) {
+        throw new Error("Metadata too large for automatic inspection.");
+      }
+    }
+    const end = offset + 2 * 1024 * 1024;
+    const reader = new FileReader();
+    const base64 = await new Promise<string>((resolve, reject) => {
+      reader.onerror = () => reject(reader.error);
+      reader.onload = () => resolve(String(reader.result).split(",")[1]);
+      reader.readAsDataURL(file.slice(offset, end));
+    });
+    if (end < file.size) {
+      files.set(id, {
+        file,
+        timer: window.setTimeout(() => files.delete(id), 60000),
+      });
+    }
+    return { base64, size: file.size };
+  } catch (error) {
+    return { error: String(error) };
+  }
+}
+
 async function readSnapshot(
   scope: OpfsScope,
   path: string,
+  options?: ReadOptions,
 ): Promise<FileSnapshot> {
   const selection = currentSelection(scope.target);
-  const response = await inspectedWindowBridge.execute({
-    options: { database: scope.target, world: "ISOLATED" },
-    func: async (path: string) => {
-      try {
-        const parts = path.split("/");
-        const name = parts.pop()!;
-        let directory = await navigator.storage.getDirectory();
-        for (const part of parts) {
-          directory = await directory.getDirectoryHandle(part);
-        }
-        const file = await (await directory.getFileHandle(name)).getFile();
-        // The base64 representation and its JSON envelope must fit in one Chrome reply.
-        if (file.size > 32 * 1024 * 1024) {
-          throw new Error(
-            "Preview supports files up to 32 MiB. Download this file to inspect it.",
-          );
-        }
-        const reader = new FileReader();
-        const base64 = await new Promise<string>((resolve, reject) => {
-          reader.onerror = () => reject(reader.error);
-          reader.onload = () => resolve(String(reader.result).split(",")[1]);
-          reader.readAsDataURL(file);
-        });
-        return { base64 };
-      } catch (error) {
-        return {
-          error: error instanceof Error ? error.message : String(error),
-        };
+  const token = crypto.randomUUID();
+  const range = (offset: number) =>
+    inspectedWindowBridge.execute({
+      options: { database: scope.target, world: "ISOLATED" },
+      func: capture,
+      args: [path, token, offset, options === undefined],
+    });
+  const chunks: Blob[] = [];
+  const signal = options?.signal;
+  let offset = 0;
+  try {
+    for (;;) {
+      signal?.throwIfAborted();
+      const { base64, size, error } = await range(offset);
+      signal?.throwIfAborted();
+      if (selection !== currentSelection(scope.target)) {
+        throw new Error("The selected database changed.");
       }
-    },
-    args: [path],
-  });
-  if (response.base64 === undefined) {
-    throw new Error(response.error ?? "Cannot read the snapshot.");
-  }
-  if (selection !== currentSelection(scope.target)) {
-    throw new Error("The selected database changed.");
+      if (base64 === undefined) {
+        throw new Error(error ?? "Cannot read the snapshot.");
+      }
+      const binary = atob(base64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      chunks.push(new Blob([bytes]));
+      offset += bytes.length;
+      if (offset === size) {
+        break;
+      }
+      if (!bytes.length || offset > size) {
+        throw new Error("Incomplete snapshot. Retry to read a new copy.");
+      }
+      options?.onProgress?.(Math.floor((100 * offset) / size));
+    }
+  } catch (error) {
+    void range(-1).catch(() => {});
+    throw error;
   }
   const worker = new Worker(new URL("./snapshot.worker.ts", import.meta.url), {
     type: "module",
@@ -138,6 +202,7 @@ async function readSnapshot(
     { resolve: (v: unknown) => void; reject: (reason: Error) => void }
   >();
   function close(reason = new Error("Preview closed.")) {
+    signal?.removeEventListener("abort", aborted);
     worker.terminate();
     closed = true;
     for (const job of requests.values()) {
@@ -145,6 +210,9 @@ async function readSnapshot(
     }
     requests.clear();
   }
+  const aborted = () =>
+    close(new DOMException("Preview closed.", "AbortError"));
+  signal?.addEventListener("abort", aborted, { once: true });
   worker.onerror = (event) =>
     close(new Error(event.message || "Could not load SQLite preview."));
   worker.onmessage = ({ data }) => {
@@ -156,7 +224,7 @@ async function readSnapshot(
       job?.resolve(data.result);
     }
   };
-  function send<T>(message: { base64: string } | { sql: string }) {
+  function send<T>(message: { file: Blob } | { sql: string }) {
     return new Promise<T>((resolve, reject) => {
       if (closed) {
         throw new Error("Preview closed.");
@@ -167,7 +235,7 @@ async function readSnapshot(
   }
   try {
     const tables = await send<FileSnapshot["tables"]>({
-      base64: response.base64,
+      file: new Blob(chunks),
     });
     return { tables, query: (sql) => send({ sql }), close };
   } catch (error) {

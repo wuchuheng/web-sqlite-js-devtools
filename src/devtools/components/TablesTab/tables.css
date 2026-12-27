@@ -1,0 +1,173 @@
+.db-data-actions > select,
+.db-field :is(textarea, select) {
+  border: 1px solid var(--line);
+  font: inherit;
+  border-radius: 5px;
+  padding: 3px 6px;
+  color: var(--ink);
+  background: var(--surface);
+}
+.db-data-actions > select {
+  max-width: min(40%, 160px);
+  height: 26px;
+}
+.db-data-actions .db-action + .db-action {
+  margin-left: 0;
+}
+.db-data .db-cell:only-child {
+  padding-left: 10px;
+}
+.db-data .db-copy-row + .db-cell {
+  padding-left: 29px;
+}
+.db-edit-row {
+  position: absolute;
+  inset: 0 auto 0 24px;
+  display: grid;
+  place-items: center;
+  width: 23px;
+  color: var(--brand);
+}
+.db-edit-row:hover {
+  background: var(--tint);
+}
+.db-data .db-edit-row ~ .db-cell {
+  padding-left: 51px;
+}
+.db-edit-bar,
+.db-edit-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--tint);
+}
+.db-edit-hint {
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11px;
+}
+.db-edit-bar strong {
+  margin-right: auto;
+}
+.db-edit-bar [role="alert"] {
+  color: var(--danger);
+}
+.db-field {
+  display: grid;
+  gap: 3px;
+  padding: 4px;
+  background: var(--tint);
+}
+.db-field :is(select, textarea) {
+  width: 100%;
+  min-width: 90px;
+  min-height: 25px;
+  resize: vertical;
+}
+.db-grid td:has(.db-field) {
+  min-width: 112px;
+  background: var(--tint);
+}
+.db-readonly {
+  display: block;
+  padding: 8px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.db-new-row td {
+  position: sticky;
+  top: 29px;
+  z-index: 1;
+  background: var(--soft);
+}
+.db-change-review {
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  width: min(590px, 95vw);
+  max-height: 94vh;
+  overflow: auto;
+  border-radius: 9px;
+  padding: 16px;
+  margin: auto;
+  font-size: 12px;
+}
+.db-change-review::backdrop {
+  background: #151e1a66;
+}
+.db-change-review h2 {
+  font-size: 14px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.db-change-review p {
+  margin: 8px 0;
+  color: var(--muted);
+}
+.db-change-review pre {
+  padding: 11px;
+  background: var(--paper);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 12px/1.6 var(--mono);
+}
+.db-change-review table {
+  width: 100%;
+  margin-top: 8px;
+  text-align: left;
+}
+.db-change-review :is(th, td) {
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.db-change-review td:last-child {
+  font-family: var(--mono);
+  white-space: pre-wrap;
+}
+.db-change-review footer {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  padding-top: 14px;
+}
+.db-change-review [data-operation] {
+  background: var(--brand);
+  color: var(--surface);
+}
+.db-change-review [data-operation="Delete"] {
+  background: var(--danger);
+}
+.db-schema-info {
+  padding: 10px 12px;
+  overflow-wrap: anywhere;
+}
+.db-schema-info h3 {
+  font-weight: 650;
+  margin-top: 14px;
+}
+.db-schema-info section {
+  border-bottom: 1px solid var(--line);
+  padding: 7px 0;
+}
+.db-schema-info code {
+  display: block;
+  font: 11px/1.6 var(--mono);
+  color: var(--muted);
+}
+.db-object-link {
+  color: var(--brand);
+  text-decoration: underline;
+}
+.db-data .db-cell:disabled {
+  cursor: default !important;
+  opacity: 1;
+}
+.db-copy-row:disabled {
+  cursor: default;
+  opacity: 0.3;
+}

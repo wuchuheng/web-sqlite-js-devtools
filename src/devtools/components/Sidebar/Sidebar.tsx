@@ -15,6 +15,7 @@ import { ResizeHandle } from "../Shared";
 import { DatabaseList } from "./DatabaseList";
 import { categories } from "./ObjectTree";
 import { ThemeToggle, type ThemeControl } from "./ThemeToggle";
+import "../Shared/CatalogPage.css";
 import "./Sidebar.css";
 
 interface SidebarProps extends ThemeControl {
@@ -35,9 +36,17 @@ export const Sidebar = ({
   const [width, setWidth] = useState(216);
   const [manual, setManual] = useState(0);
   const [search, setSearch] = useState<string | null>(null);
+  const [narrow, setNarrow] = useState(false);
   const collapse = useRef<HTMLButtonElement>(null);
   const expand = useRef<HTMLButtonElement>(null);
   const navigate = useNavigate();
+  useLayoutEffect(() => {
+    const desktop = window.matchMedia("(min-width: 741px)");
+    const update = () => setNarrow(!desktop.matches);
+    update();
+    desktop.addEventListener("change", update);
+    return () => desktop.removeEventListener("change", update);
+  }, []);
   useLayoutEffect(() => {
     const previous = isCollapsed ? collapse : expand;
     const next = isCollapsed ? expand : collapse;
@@ -163,7 +172,7 @@ export const Sidebar = ({
             </option>
           ))}
         </select>
-        {target && (
+        {target && (narrow || isCollapsed) && (
           <select
             aria-label="Database object"
             value={selected ? objectKey(selected) : ""}
