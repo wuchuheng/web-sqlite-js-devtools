@@ -53,3 +53,7 @@ To try all features, use the [library beta](https://github.com/wuchuheng/web-sql
 ## Implementation notes
 
 See the [discovery charter](agent-docs/01-discovery/04-database-discovery-charter.md) and [beta design and acceptance checks](agent-docs/01-discovery/05-devtools-beta.md). The unpacked extension requests access to pages so it can read page-owned connections in each frame. Use it in a development profile on trusted applications.
+
+## License
+
+Web SQLite DevTools uses [MIT + NO CLAUDE (MITNC-1.0)](https://github.com/wuchuheng/web-sqlite-js-devtools/blob/main/LICENSE). Third-party dependencies retain their own licenses.

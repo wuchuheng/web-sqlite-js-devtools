@@ -5,7 +5,7 @@
   "author": "",
   "description": "Chrome DevTools extension for debugging web-sqlite-js databases",
   "type": "module",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "keywords": [
     "chrome-extension",
     "react",
