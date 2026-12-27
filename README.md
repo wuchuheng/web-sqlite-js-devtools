@@ -1,6 +1,6 @@
-# Web SQLite DevTools · 2.0.0-beta.1
+# Web SQLite DevTools · 2.0.0-beta.2
 
-Inspect the SQLite connections already open in a web page. Browse tables and schema, run SQL, follow live activity and test development releases in a Chrome DevTools panel.
+Inspect SQLite connections already open in a web page. Browse tables, run SQL on the live connection, follow activity and compare read-only copies of database versions in Chrome DevTools.
 
 ![The SQLite panel with a database tree and rows in the users table](screenshots/beta-tables.png)
 
@@ -16,15 +16,27 @@ npm test
 npm run zip
 ```
 
-Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select `build/`. Alternatively, unzip `dist/web-sqlite-devtools-2.0.0-beta.1.zip` and load the extracted directory. Disable older copies of the extension during testing. Reload pages that were open before installation.
+Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select `build/`. Alternatively, unzip `dist/web-sqlite-devtools-2.0.0-beta.2.zip` and load the extracted directory. Disable older copies of the extension during testing. Reload pages that were open before installation.
+
+### Launch Chromium from this checkout
+
+After `npm ci`, run the launcher from the extension directory with Chromium installed.
+
+```sh
+./start-chromuim.sh
+```
+
+The script builds the extension if needed, loads `build/` in a separate Chromium profile and opens the Playground in practice mode. Pass a URL as the first argument to inspect a different app. If Chromium is already running with that profile, it may reuse the existing process. **Reload the extension** in `chrome://extensions`, **reload the inspected page**, then **close and reopen DevTools**. Check **Settings → About** for extension version `2.0.0-beta.2`.
 
 ## Try it on the Playground
 
-1. On the [Web SQLite Playground](https://web-sqlite-js.wuchuheng.com/#playground), choose **Try it live**. Open Chrome DevTools and choose **SQLite**. Select `local-demo` if prompted. **About** shows the page's `web-sqlite-js` version, `2.4.0-beta.1`. A fresh database starts at version `0.0.0`.
-2. Open **Tables** and choose **users**. Select **Schema** for columns or **DDL** for the definition. Use **Ctrl+B** to collapse or expand the sidebar. In a narrow panel, use the two pickers at the top to change the database or object.
-3. Open **Query**. Enter `SELECT id, username, email FROM users ORDER BY id`. Run with Ctrl+Enter or ⌘+Enter. Select part of a script to run just that SQL. Use **Copy**, **CSV** or **JSON** on a result.
-4. Click **Run SQL** on the page to insert Sam. Open **Log** in DevTools to find the INSERT. **Open in editor** selects the statement without running it. Review parameters before executing it.
-5. Switch the homepage to **Replay demo**. The closed instance disappears. Select its replacement explicitly before running more SQL. The editor preserves the draft while the panel and document stay open.
+1. On the [Web SQLite Playground](https://web-sqlite-js.wuchuheng.com/#playground), choose **Try it live**. If you see **Replay demo**, you are already in practice mode. In Chrome DevTools, open **SQLite** and select `local-demo`. The header shows **Current migration**, initially `0.0.0`. The footer reports the page's `web-sqlite-js` version, `2.4.0-beta.1`, and SQLite runtime.
+2. In **Tables**, choose **users**. Inspect its columns in **Schema** or its definition in **DDL**. Expand several databases in the sidebar and use **Find objects** to search their objects. Press **Ctrl+B** to collapse the sidebar. A narrow panel has database and object pickers at the top.
+3. Open **Query** and enter `SELECT id, username, email FROM users ORDER BY id`. Press **Ctrl+Enter** or **⌘+Enter** to run the editor text or the selected SQL. Use **Copy**, **CSV** or **JSON** on a result.
+4. Click **Run SQL** on the page to insert Sam. In the panel, open **Log** to find the INSERT. Filter by migration version, source, duration or errors. **Open in editor** selects the statement without running it. Review parameters before executing it.
+5. Switch the page to **Replay demo**. The closed instance disappears. Select the replacement explicitly before running more SQL. The editor preserves the draft while the panel and document stay open.
+
+**Settings** (**Ctrl+/**) contains **Shortcuts** and **About**. The panel initially follows the DevTools theme. Use the moon or sun button in Settings or the sidebar to switch themes. The panel remembers your choice.
 
 The console runs on the application's connection. **Writes change application data.** The local history keeps up to 50 successful queries per database filename in extension storage. Sites using the same filename can share history. Clear it before sharing a profile. Logs may also include parameter values.
 
@@ -43,12 +55,25 @@ The inspected app supplies the connection. The extension bundles `web-sqlite-js@
 
 ![The beta SQL console displays a large integer, binary data, NULL and duplicate column names](screenshots/beta-console.png)
 
-## Version testing
+## Inspect and test migrations
 
-- **About** reports the active database version, library, SQLite runtime and file path when the library provides them.
-- **Migration** creates a persistent **dev** copy, applies the migration and optional seed SQL, and switches the app to that copy. A **release** is a formal version configured by the app. Rollback permanently removes newer dev copies. Return to the latest release before shipping a new migration.
-- **Seed** tries SQL on a temporary in-memory copy of the active database. It skips any pending migration draft and discards the copy after each run, even after an explicit commit.
-- **OPFS** shows the selected database’s directory in its own frame. **Current data** marks the open file. **Version history** marks the migration records and locks. SQLite files and the active version directory are protected from deletion. You can preview text and images and download individual files. A download during a write may be incomplete.
+In **Migrations**, choose a version in the history. The **Current** marker stays on the version used by the app. View and copy the recorded migration and optional seed in **SQL**, or switch to **Config** for the corresponding `ReleaseConfig`. **Preview data** opens that version's file for read-only inspection.
+
+![The app uses 1.1.0 while the panel shows migration and seed SQL for 1.0.0](screenshots/beta-migrations.png)
+
+For changes, use the **Development tools** wrench in **Migrations**. These actions use the app's current version even when you are inspecting an older one.
+
+- **New version** creates a persistent development copy. Enter a higher version, migration SQL and an optional seed. Choose **Review changes**, then **Create and switch**. The app starts using the new copy and reopens it after a reload.
+- **Seed preview** runs only the supplied SQL on a disposable copy of the current database. Choose **Preview seed** to test it. The copy is discarded, even after an explicit commit. A pending migration draft is skipped.
+- **Roll back** appears when the current version is a development copy. Choose a target, **Review rollback**, then **Confirm rollback**. This permanently deletes newer development copies and their data. Return to the latest formal release before adding a migration to the app's `releases` list.
+
+## Inspect and download files
+
+**OPFS** shows the selected database's directory in its own frame. **Current** marks the active file. **System** marks the metadata file that stores version history and locks. Click a filename or press **Enter** on it to preview the file. Use the left and right arrows on folders to collapse and expand them.
+
+A SQLite file up to **32 MiB** opens as a read-only, in-memory copy. Browse **Tables**, run a SELECT in **Query** and inspect this preview's queries in **Log**. Close and reopen the preview to read a newer copy. For a larger file, use **Download** to inspect it locally. Text and image previews have separate limits.
+
+**Pause writes before downloading.** A download during a write may be incomplete. The header's **Export** saves the live database as `<name>-<version>.sqlite3`. The download button beside a file saves that individual file under its original name. Save the metadata and older versions separately if you need them.
 
 **Storage changed in `web-sqlite-js@2.4.0-beta.1`.** Back up data before upgrading. The app opens a separate directory and may start with an empty database. Neither the library nor DevTools automatically migrates existing data.
 
@@ -65,7 +90,9 @@ The initial version `0.0.0` is reserved. A development copy named `0.0.1` adds `
 
 The Playground uses `local-playback` for automatic playback and `local-demo` for manual practice. After a page reload, select the new connection before running SQL. If the extension worker stops while you are inspecting a database, the panel requests a fresh snapshot. It resumes the previous selection only when both the document and the database instance still match.
 
-![OPFS shows current data and version history inside the selected database directory](screenshots/beta-opfs.png)
+![OPFS shows the current data file and system metadata in the selected database directory](screenshots/beta-opfs.png)
+
+![A read-only preview of a SQLite file opens over the database tree](screenshots/beta-preview.png)
 
 ## Implementation notes
 

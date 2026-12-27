@@ -24,9 +24,19 @@ export const LogView = () => {
   const { logs } = useLogStreaming(target);
   const [paused, setPaused] = useState<LogEntry[]>();
   const [filters, setFilters] = useState(defaults);
+  const [migration, setMigration] = useState("");
   const entries = paused ?? logs;
+  const versions = Array.from(
+    new Set(
+      entries.flatMap((entry) => (entry.migration ? [entry.migration] : [])),
+    ),
+  ).reverse();
+  const version = versions.includes(migration) ? migration : "";
   const rows = useMemo(() => entries.map(activity).reverse(), [entries]);
-  const visible = rows.filter((row) => matches(row, filters));
+  const visible = rows.filter(
+    (row) =>
+      (!version || row.entry.migration === version) && matches(row, filters),
+  );
 
   if (!target) {
     return null;
@@ -34,6 +44,7 @@ export const LogView = () => {
   return (
     <section className="sql-monitor" aria-label="SQL monitor">
       <div className="monitor-bar">
+        <b>Connection log</b>
         <strong data-live={!paused}>
           <i />
           {paused ? "Paused" : "Live"}
@@ -41,6 +52,16 @@ export const LogView = () => {
         <span>
           {visible.length} of {rows.length} events
         </span>
+        <select
+          aria-label="Migration version"
+          value={version}
+          onChange={(e) => setMigration(e.target.value)}
+        >
+          <option value="">All versions</option>
+          {versions.map((value) => (
+            <option key={value}>{value}</option>
+          ))}
+        </select>
         <button
           type="button"
           onClick={() => setPaused(paused ? undefined : logs)}
@@ -82,7 +103,13 @@ export const LogView = () => {
           {rows.length ? (
             <>
               No matching events.
-              <button type="button" onClick={() => setFilters(defaults)}>
+              <button
+                type="button"
+                onClick={() => {
+                  setFilters(defaults);
+                  setMigration("");
+                }}
+              >
                 Reset filters
               </button>
             </>

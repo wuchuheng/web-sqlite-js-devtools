@@ -1,0 +1,201 @@
+.db-sidebar .db-title {
+  height: 48px;
+  padding-inline-start: 13px;
+}
+
+.db-sidebar .db-title a {
+  gap: 8px;
+  font-size: 15px;
+  letter-spacing: -0.03em;
+}
+
+.db-sidebar .db-tree-title {
+  min-height: 41px;
+  padding: 5px 16px 0;
+  letter-spacing: 0.1em;
+}
+
+.db-sidebar .db-tree-title span {
+  padding: 0 5px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--soft);
+}
+
+.db-tree-actions {
+  display: flex;
+  margin-left: auto;
+}
+
+.db-tree-actions .db-icon {
+  font-size: 13px;
+  width: 22px;
+}
+
+.db-sidebar .db-search {
+  flex: none;
+  margin: 0 9px 7px;
+}
+
+.db-sidebar .db-list {
+  padding: 0 9px 12px;
+}
+
+.db-sidebar .db-branch {
+  margin-bottom: 3px;
+  padding: 0 5px 0 3px;
+  min-height: 34px;
+  gap: 0;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.db-branch button,
+.db-branch a {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+}
+
+.db-branch button {
+  flex: 0 0 20px;
+  justify-content: center;
+  color: var(--muted);
+}
+
+.db-branch button[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+
+.db-branch a {
+  flex: 1;
+  min-width: 0;
+}
+
+.db-branch a[aria-current] {
+  font-weight: 700;
+}
+
+.db-branch a > span,
+.db-branch code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.db-branch code,
+.db-object code {
+  font: 11px var(--mono);
+  color: var(--muted);
+  margin-left: auto;
+}
+
+.db-branch code {
+  flex-shrink: 0;
+  max-width: 43%;
+}
+
+.db-branch a[aria-current] code {
+  color: var(--brand);
+}
+
+.db-children {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+
+.db-children[data-expanded="false"] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+
+.db-children > div {
+  overflow: hidden;
+  min-height: 0;
+}
+
+.db-sidebar .db-tree {
+  margin: 2px 0 10px 16px;
+  padding-left: 7px;
+}
+
+.db-sidebar .db-tree summary {
+  padding: 0 8px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.db-tree summary:hover,
+.db-tree summary:focus-visible {
+  color: var(--brand);
+}
+
+.db-tree details:not([open]) summary::before {
+  content: "▸ ";
+}
+
+.db-tree .db-object {
+  padding: 5px 8px;
+  gap: 7px;
+}
+
+.db-tree .db-object[aria-current] {
+  box-shadow: none;
+}
+
+.db-tree .db-object svg {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.db-sidebar .db-tools {
+  container-type: inline-size;
+  padding: 7px 9px;
+  gap: 4px;
+}
+
+.db-tools button:first-child {
+  flex: 1;
+  padding: 5px 9px;
+}
+
+.db-tools button svg {
+  font-size: 15px;
+}
+
+.db-tools button.db-icon {
+  width: 28px;
+  height: 28px;
+}
+
+@container (max-width: 179px) {
+  .db-tools kbd {
+    display: none;
+  }
+}
+
+@media (hover: hover) {
+  .db-sidebar:not(:hover, :focus-within) .db-tree-actions {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .db-children {
+    transition:
+      grid-template-rows 160ms ease,
+      opacity 140ms;
+  }
+
+  .db-branch button svg {
+    transition: transform 160ms ease;
+  }
+
+  .db-tree-actions {
+    transition: opacity 120ms;
+  }
+}

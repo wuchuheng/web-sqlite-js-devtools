@@ -2,8 +2,13 @@ import type { DatabaseTarget, LogEntryMessage } from "@/shared/messages";
 
 let selected: DatabaseTarget | undefined;
 const listeners = new Set<() => void>();
-const empty: LogEntryMessage[] = [];
-let entries: LogEntryMessage[] = empty;
+export type SessionLog = LogEntryMessage & {
+  migration?: string;
+  previousMigration?: string;
+};
+const empty: SessionLog[] = [];
+let migration: string | undefined;
+let entries: SessionLog[] = empty;
 let revision = 0;
 
 export function receiveChange(target: DatabaseTarget) {
@@ -39,6 +44,7 @@ export function selectTarget(target?: DatabaseTarget | null) {
   // A → B → A must invalidate work still pending from the first selection.
   selected = target ? { ...target } : undefined;
   revision = 0;
+  migration = undefined;
   entries = empty;
   listeners.forEach((notify) => notify());
 }
@@ -50,10 +56,41 @@ export function clearLogs(target?: DatabaseTarget | null) {
   }
 }
 
+export function observeMigration(
+  target: DatabaseTarget,
+  version: string,
+  mode: string,
+) {
+  if (!currentSelection(target)) {
+    return;
+  }
+  const next = version + (mode === "dev" ? " Dev" : "");
+  const previousMigration = migration;
+  migration = next;
+  if (previousMigration && previousMigration !== next) {
+    appendLog({
+      ...target,
+      database: target.name,
+      type: "log-entry",
+      level: "info",
+      timestamp: Date.now(),
+      message: "Migration",
+      previousMigration,
+    });
+  }
+}
+
+function appendLog(entry: SessionLog) {
+  entries = [
+    ...entries.slice(-499),
+    migration ? { ...entry, migration } : entry,
+  ];
+  listeners.forEach((notify) => notify());
+}
+
 export function receiveLog(message: LogEntryMessage) {
   if (currentSelection(message)) {
-    entries = [...entries.slice(-499), message];
-    listeners.forEach((notify) => notify());
+    appendLog(message);
   }
 }
 

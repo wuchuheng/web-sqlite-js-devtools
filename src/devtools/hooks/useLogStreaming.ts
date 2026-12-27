@@ -1,8 +1,12 @@
 import { useSyncExternalStore } from "react";
-import type { DatabaseTarget, LogEntryMessage } from "@/shared/messages";
-import { selectedLogs, subscribeToLogs } from "../services/inspectionSession";
+import type { DatabaseTarget } from "@/shared/messages";
+import {
+  selectedLogs,
+  subscribeToLogs,
+  type SessionLog,
+} from "../services/inspectionSession";
 
-export type LogEntry = LogEntryMessage;
+export type LogEntry = SessionLog;
 
 export const useLogStreaming = (target?: DatabaseTarget | null) => {
   const logs = useSyncExternalStore(subscribeToLogs, () =>

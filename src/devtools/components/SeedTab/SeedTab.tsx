@@ -6,11 +6,14 @@ import {
   getDatabaseInfo,
   previewSeed,
 } from "@/devtools/services/databaseService";
-import { databaseLabel } from "@/devtools/utils/databaseNames";
 import { UpgradeNotice } from "../MigrationTab/UpgradeNotice";
 import "../MigrationTab/release-tools.css";
 
-export const SeedTab = () => {
+export const SeedTab = ({
+  onBusyChange,
+}: {
+  onBusyChange?: (busy: boolean) => void;
+}) => {
   const { target } = useDatabases();
   const [sql, setSql] = useState("");
   const [busy, setBusy] = useState(false);
@@ -28,14 +31,14 @@ export const SeedTab = () => {
   }
   if (info.unsupported) {
     return (
-      <section className="release-tools">
+      <section className="release-editor">
         <UpgradeNotice feature="seed preview" />
       </section>
     );
   }
   if (info.error) {
     return (
-      <section className="release-tools">
+      <section className="release-editor">
         <div className="release-actions">
           <p role="alert">{info.error}</p>
           <button onClick={info.reload}>Retry</button>
@@ -45,7 +48,7 @@ export const SeedTab = () => {
   }
   if (!info.data) {
     return (
-      <p className="release-tools" role="status">
+      <p className="release-editor" role="status">
         Checking seed preview…
       </p>
     );
@@ -56,33 +59,35 @@ export const SeedTab = () => {
       return;
     }
     setBusy(true);
+    onBusyChange?.(true);
     setResult(undefined);
-    const response = await previewSeed(target, sql);
-    if (response.unsupported) {
-      await info.reload();
-    }
-    setBusy(false);
-    if (!response.stale && !response.unsupported) {
-      setResult({
-        revision,
-        error: response.success
-          ? undefined
-          : response.error || "Seed preview failed.",
-      });
+    try {
+      const response = await previewSeed(target, sql);
+      if (response.unsupported) {
+        await info.reload();
+      } else if (!response.stale) {
+        setResult({
+          revision,
+          error: response.success
+            ? undefined
+            : response.error || "Seed preview failed.",
+        });
+      }
+    } catch (failure) {
+      setResult({ revision, error: String(failure) });
+    } finally {
+      setBusy(false);
+      onBusyChange?.(false);
     }
   };
 
   return (
-    <section className="release-tools">
-      <div className="release-heading">
-        <h2>Preview seed data</h2>
-        <span>
-          {databaseLabel(target)} · {info.data.version} · {info.data.mode}
-        </span>
-      </div>
+    <section className="release-editor">
+      <h3>Preview seed data</h3>
       <p>
-        Test SQL on a temporary in-memory copy of the active database. The copy
-        is discarded after each run. The app keeps its data and active version.
+        Test SQL on a temporary in-memory copy of the active database. This
+        skips the migration draft. The copy is discarded after each run. The app
+        keeps its data and active version.
       </p>
       <label>
         Seed SQL

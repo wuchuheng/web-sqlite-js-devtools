@@ -1,123 +1,145 @@
-import { useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Link } from "react-router-dom";
-import {
-  FiChevronDown,
-  FiChevronRight,
-  FiDatabase,
-  FiEye,
-  FiGrid,
-  FiList,
-  FiSearch,
-  FiZap,
-} from "react-icons/fi";
+import { FiChevronRight, FiDatabase } from "react-icons/fi";
+import type { DatabaseTarget } from "@/shared/messages";
 import { useDatabases } from "../../contexts/DatabaseRefreshContext";
+import { useInspectedWindowRequest } from "../../hooks/useInspectedWindowRequest";
+import { getDatabaseOverview } from "../../services/databaseService";
 import { databaseId, databaseLabel } from "../../utils/databaseNames";
 import { useExplorer } from "../TablesTab/ExplorerContext";
-import { objectKey, objectPath } from "../TablesTab/explorer";
+import { objectPath } from "../TablesTab/explorer";
+import { ObjectTree } from "./ObjectTree";
+export { categories } from "./ObjectTree";
 
-export const categories = [
-  { type: "table", label: "Tables", icon: FiGrid },
-  { type: "view", label: "Views", icon: FiEye },
-  { type: "index", label: "Indexes", icon: FiList },
-  { type: "trigger", label: "Triggers", icon: FiZap },
-] as const;
+interface DatabaseListProps {
+  search: string;
+  manual: number;
+}
 
-function ObjectTree() {
-  const { objects, selected, loading, error, open, refresh } = useExplorer();
-  const [search, setSearch] = useState("");
-  const matches = objects.filter((item) =>
-    item.name.toLowerCase().includes(search.toLowerCase()),
+interface DatabaseBranchProps extends DatabaseListProps {
+  db: DatabaseTarget;
+  active: boolean;
+  initiallyOpen: boolean;
+}
+
+function DatabaseBranch({
+  db,
+  active,
+  initiallyOpen,
+  search,
+  manual,
+}: DatabaseBranchProps) {
+  const id = databaseId(db);
+  const label = databaseLabel(db);
+  const group = useId();
+  const [expanded, setExpanded] = useState(active || initiallyOpen);
+  const explorer = useExplorer();
+  // Only the selected connection supplies change notifications. Refresh other
+  // connections on expansion or a manual refresh without switching selection.
+  const overview = useInspectedWindowRequest(
+    () => getDatabaseOverview(db, expanded),
+    [id, expanded, active, active ? explorer.revision : manual],
+    null,
   );
-  if (error) {
-    return (
-      <div role="alert" className="db-alert">
-        {error}{" "}
-        <button type="button" onClick={refresh}>
-          Retry
-        </button>
-      </div>
-    );
-  }
+  useEffect(() => {
+    if (active) {
+      setExpanded(true);
+    }
+  }, [active]);
+
+  const objects = active ? explorer.objects : (overview.data?.objects ?? []);
+  const error = active ? explorer.error : overview.error;
+  const loading = active ? explorer.loading : overview.isLoading;
+  const version = overview.error
+    ? "Unknown"
+    : (overview.data?.version ?? (overview.isLoading ? "…" : "Unknown"));
   return (
-    <div className="db-tree">
-      <label className="db-search">
-        <FiSearch />
-        <input
-          aria-label="Find objects"
-          type="search"
-          placeholder="Find objects"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-      </label>
-      {categories.map(({ type, label, icon: Icon }) => {
-        const items = matches.filter((item) => item.type === type);
-        if (!items.length) {
-          return null;
-        }
-        return (
-          <details key={type} open>
-            <summary>
-              {label}
-              <span>{items.length}</span>
-            </summary>
-            {items.map((item) => (
-              <button
-                type="button"
-                className="db-object"
-                key={objectKey(item)}
-                title={item.name}
-                aria-current={item === selected ? "page" : undefined}
-                onClick={() => open(item)}
-              >
-                <Icon />
-                <span>{item.name || '""'}</span>
-              </button>
-            ))}
-          </details>
-        );
-      })}
-      {!matches.length && (
-        <div className="db-tree-hint">
-          {loading ? "Reading schema…" : search ? "No matches" : "No objects"}
+    <>
+      <div className="db-branch" aria-current={active ? "true" : undefined}>
+        <button
+          type="button"
+          aria-label={(expanded ? "Collapse " : "Expand ") + label}
+          aria-controls={group}
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+              event.preventDefault();
+              setExpanded(event.key === "ArrowRight");
+            }
+          }}
+        >
+          <FiChevronRight />
+        </button>
+        <Link
+          to={objectPath(id)}
+          title={label}
+          aria-current={active ? "true" : undefined}
+          onClick={(event) => {
+            if (active) {
+              event.preventDefault();
+            }
+            setExpanded(true);
+          }}
+        >
+          <FiDatabase />
+          <span>{label}</span>
+          <code title={overview.error ?? version}>{version}</code>
+        </Link>
+      </div>
+      <div
+        id={group}
+        className="db-children"
+        data-expanded={expanded}
+        ref={(element) => {
+          if (element) {
+            element.inert = !expanded;
+          }
+        }}
+      >
+        <div>
+          <div className="db-tree">
+            {error ? (
+              <div role="alert" className="db-alert">
+                {error}{" "}
+                <button
+                  type="button"
+                  onClick={active ? explorer.refresh : overview.reload}
+                >
+                  Retry
+                </button>
+              </div>
+            ) : (
+              <ObjectTree
+                id={id}
+                objects={objects}
+                selected={active ? explorer.selected : undefined}
+                counts={overview.error ? undefined : overview.data?.counts}
+                search={search}
+                loading={loading}
+              />
+            )}
+          </div>
         </div>
-      )}
-    </div>
+      </div>
+    </>
   );
 }
 
-export const DatabaseList = () => {
+export const DatabaseList = ({ search, manual }: DatabaseListProps) => {
   const { state, target } = useDatabases();
-  const [folded, setFolded] = useState("");
   return (
     <nav className="db-list" aria-label="Database tree">
-      {state?.databases.map((db) => {
-        const id = databaseId(db);
-        const active = db === target;
-        const expanded = active && folded !== id;
-        return (
-          <div key={id}>
-            <Link
-              to={objectPath(id)}
-              className="db-branch"
-              title={databaseLabel(db)}
-              aria-expanded={expanded}
-              aria-current={active ? "true" : undefined}
-              onClick={(e) => {
-                if (active) {
-                  e.preventDefault();
-                }
-                setFolded(expanded ? id : "");
-              }}
-            >
-              {expanded ? <FiChevronDown /> : <FiChevronRight />}
-              <FiDatabase />
-              <span>{databaseLabel(db)}</span>
-            </Link>
-            {expanded && <ObjectTree />}
-          </div>
-        );
-      })}
+      {state?.databases.map((db, index) => (
+        <DatabaseBranch
+          key={databaseId(db)}
+          db={db}
+          active={db === target}
+          initiallyOpen={index < 2}
+          search={search}
+          manual={manual}
+        />
+      ))}
       {state?.status === "ready" && (
         <div className="db-tree-hint">No open databases</div>
       )}

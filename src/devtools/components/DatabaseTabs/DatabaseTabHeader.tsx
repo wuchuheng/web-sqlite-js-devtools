@@ -5,13 +5,15 @@ import {
   FiTerminal,
   FiActivity,
   FiGitBranch,
-  FiPackage,
-  FiInfo,
+  FiDownload,
   FiFolder,
 } from "react-icons/fi";
 import { OpenedDBList } from "../OpenedDBList";
 import { useDatabases } from "../../contexts/DatabaseRefreshContext";
 import { databaseLabel } from "../../utils/databaseNames";
+import { getDatabaseInfo, exportCurrent } from "../../services/databaseService";
+import { observeMigration } from "../../services/inspectionSession";
+import { useInspectedWindowRequest } from "../../hooks/useInspectedWindowRequest";
 import { useExplorer } from "../TablesTab/ExplorerContext";
 import { objectKey, objectPath } from "../TablesTab/explorer";
 
@@ -19,14 +21,11 @@ const tabs = [
   ["tables", "Tables", FiGrid],
   ["query", "Query", FiTerminal],
   ["logs", "Log", FiActivity],
-  ["migration", "Migration", FiGitBranch],
-  ["seed", "Seed", FiPackage],
-  ["about", "About", FiInfo],
+  ["migration", "Migrations", FiGitBranch],
   ["opfs", "OPFS", FiFolder],
 ] as const;
 
 export const DatabaseTabHeader = ({ targetId }: { targetId: string }) => {
-  const { target } = useDatabases();
   const { selected, opened } = useExplorer();
   const [lastKey, setLastKey] = useState("");
   const browsing = useMatch("/openedDB/:targetId/tables/*");
@@ -56,22 +55,101 @@ export const DatabaseTabHeader = ({ targetId }: { targetId: string }) => {
           </NavLink>
         ))}
       </nav>
-      {target && (
-        <span className="db-current" title={databaseLabel(target)}>
-          {databaseLabel(target)}
-        </span>
-      )}
     </header>
   );
 };
 
 export const DatabaseTabs = () => {
   const { targetId } = useParams();
+  return <Session key={targetId} targetId={targetId!} />;
+};
+
+function Session({ targetId }: { targetId: string }) {
   const { target, unavailable, error, retry, state } = useDatabases();
+  const { revision } = useExplorer();
+  const info = useInspectedWindowRequest(
+    () => getDatabaseInfo(target),
+    [targetId, revision],
+    null,
+    { enabled: !!target },
+  );
+  const current = info.error ? null : info.data;
+  const [saving, setSaving] = useState(false);
+  const [failure, setFailure] = useState("");
+  useEffect(() => {
+    if (target && current) {
+      observeMigration(target, current.version, current.mode);
+    }
+  }, [target, current]);
+  async function download() {
+    if (!target || saving) {
+      return;
+    }
+    setSaving(true);
+    setFailure("");
+    try {
+      const result = await exportCurrent(target);
+      if (!result.success) {
+        setFailure(result.error || "Export failed.");
+      }
+    } catch (error) {
+      setFailure(String(error));
+    } finally {
+      setSaving(false);
+    }
+  }
   const editing = useMatch("/openedDB/:targetId/query");
   return (
     <section className="db-session">
-      {target && targetId && <DatabaseTabHeader targetId={targetId} />}
+      {target && (
+        <>
+          <header className="db-masthead">
+            <strong title={databaseLabel(target)}>
+              {databaseLabel(target)}
+            </strong>
+            <div className="db-migration">
+              <span>Current migration</span>
+              {current ? (
+                <>
+                  <code>{current.version}</code>
+                  <b data-mode={current.mode}>
+                    {current.mode === "dev"
+                      ? "Dev"
+                      : current.version === "0.0.0"
+                        ? "Default"
+                        : "Release"}
+                  </b>
+                </>
+              ) : (
+                <span>
+                  {info.unsupported || info.error ? "Unavailable" : "…"}
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={download}
+              title="Export the current SQLite file"
+            >
+              <FiDownload /> {saving ? "Saving…" : "Export"}
+            </button>
+          </header>
+          {failure && (
+            <div className="db-alert" role="alert">
+              {failure}
+              <button onClick={() => setFailure("")}>Dismiss</button>
+            </div>
+          )}
+          {info.error && (
+            <div className="db-alert" role="alert">
+              {info.error}
+              <button onClick={info.reload}>Retry</button>
+            </div>
+          )}
+          <DatabaseTabHeader targetId={targetId} />
+        </>
+      )}
       {!target && (
         <div role={error ? "alert" : "status"} className="db-alert">
           {error || unavailable || "Connecting to the inspected page…"}
@@ -92,6 +170,12 @@ export const DatabaseTabs = () => {
           <OpenedDBList />
         ) : null}
       </div>
+      {target && current && (
+        <footer className="db-status">
+          <span>web-sqlite-js {current.libraryVersion}</span>
+          <span>SQLite {current.sqliteVersion} · OPFS</span>
+        </footer>
+      )}
     </section>
   );
-};
+}

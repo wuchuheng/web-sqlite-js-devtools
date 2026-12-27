@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { FiArrowUpRight, FiCopy } from "react-icons/fi";
+import { FiArrowUpRight, FiCopy, FiGitBranch } from "react-icons/fi";
 import type { Activity } from "./activity";
 
 interface Props {
@@ -9,6 +9,7 @@ interface Props {
 }
 
 export function LogList({ rows, threshold, send }: Props) {
+  const [expanded, setExpanded] = useState<Activity["entry"]>();
   const [copied, setCopied] = useState<{
     entry: Activity["entry"];
     text: string;
@@ -39,6 +40,17 @@ export function LogList({ rows, threshold, send }: Props) {
         ) => {
           const time = new Date(entry.timestamp);
           const slow = duration !== undefined && duration >= threshold;
+          if (entry.previousMigration) {
+            return (
+              <li key={i} className="monitor-switch">
+                <time>{time.toTimeString().slice(0, 8)}</time>
+                <FiGitBranch /> Migration{" "}
+                <b>
+                  {entry.previousMigration} → {entry.migration}
+                </b>
+              </li>
+            );
+          }
           return (
             <li key={i} className={error ? "is-error" : slow ? "is-slow" : ""}>
               <div className="monitor-meta">
@@ -46,15 +58,24 @@ export function LogList({ rows, threshold, send }: Props) {
                   {time.toTimeString().slice(0, 8)}.
                   {String(time.getMilliseconds()).padStart(3, "0")}
                 </time>
-                <span className="monitor-level">{entry.level}</span>
-                {source !== "Unknown" && <span>{source}</span>}
-                {transaction && (
-                  <span className="monitor-txn">
-                    {transaction === "Txn"
-                      ? "Transaction"
-                      : "Txn " + transaction}
-                  </span>
+                {entry.migration && (
+                  <span className="monitor-version">{entry.migration}</span>
                 )}
+                <button
+                  type="button"
+                  aria-expanded={expanded === entry}
+                  className="monitor-summary"
+                  title={
+                    expanded === entry
+                      ? "Hide event details"
+                      : "Show event details"
+                  }
+                  onClick={() =>
+                    setExpanded(expanded === entry ? undefined : entry)
+                  }
+                >
+                  <code>{sql || details || entry.level}</code>
+                </button>
                 {duration !== undefined && (
                   <span className="monitor-duration">
                     {slow && "Slow · "}
@@ -66,29 +87,43 @@ export function LogList({ rows, threshold, send }: Props) {
                     <button
                       type="button"
                       title="Copy SQL"
+                      aria-label="Copy SQL"
                       onClick={() => copy(entry, sql)}
                     >
                       <FiCopy />
-                      {copied?.entry === entry ? copied.text : "Copy SQL"}
+                      {copied?.entry === entry ? copied.text : null}
                     </button>
                     <button
                       type="button"
+                      aria-label="Open in editor"
                       title="Open SQL in the console without executing it"
                       onClick={() => send(sql)}
                     >
                       <FiArrowUpRight />
-                      Open in editor
                     </button>
                   </div>
                 )}
               </div>
-              {sql && <pre>{sql}</pre>}
-              {details && <div className="monitor-details">{details}</div>}
-              {parameters && (
-                <div className="monitor-params">
-                  Parameters <code>{parameters}</code>
+              <div hidden={expanded !== entry} className="monitor-event">
+                <div className="monitor-meta">
+                  <span className="monitor-level">{entry.level}</span>
+                  {source !== "Unknown" && <span>{source}</span>}
+                  {transaction && (
+                    <span className="monitor-txn">
+                      {transaction === "Txn"
+                        ? "Transaction"
+                        : "Txn " + transaction}
+                    </span>
+                  )}
                 </div>
-              )}
+                {sql && <pre>{sql}</pre>}
+                {details && <div className="monitor-details">{details}</div>}
+                {parameters && (
+                  <div className="monitor-params">
+                    Parameters <code>{parameters}</code>
+                  </div>
+                )}
+              </div>
             </li>
           );
         },

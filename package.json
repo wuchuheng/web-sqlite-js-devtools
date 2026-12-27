@@ -1,7 +1,7 @@
 {
   "name": "web-sqlite-devtools",
   "displayName": "Web Sqlite DevTools",
-  "version": "2.0.0-beta.1",
+  "version": "2.0.0-beta.2",
   "author": "",
   "description": "Chrome DevTools extension for debugging web-sqlite-js databases",
   "type": "module",
@@ -17,7 +17,7 @@
     "database"
   ],
   "engines": {
-    "node": ">=14.18.0"
+    "node": ">=22.20.0"
   },
   "scripts": {
     "dev": "vite",
@@ -26,7 +26,7 @@
     "format": "prettier --write '**/*.{tsx,ts,json,css,scss,md}'",
     "typecheck": "tsc --noEmit",
     "test": "npm run test:discovery && tsx --test src/devtools/components/*/*.test.ts",
-    "test:discovery": "tsx --test scripts/check-discovery.ts scripts/panel-selection.test.ts src/devtools/services/databaseService.test.ts",
+    "test:discovery": "tsx --test scripts/check-discovery.ts scripts/panel-selection.test.ts src/devtools/services/*.test.ts",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "zip": "npm run build && node src/zip.js",
@@ -40,6 +40,7 @@
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.5",
     "@lezer/highlight": "^1.2.5",
+    "@sqlite.org/sqlite-wasm": "3.55.0-build1",
     "@tailwindcss/vite": "^4.1.8",
     "@types/react-syntax-highlighter": "^15.5.13",
     "clsx": "^2.1.1",

@@ -30,6 +30,12 @@ export type SchemaObject = {
   sql: string | null;
 };
 
+export type DatabaseOverview = {
+  version: string | null;
+  objects: SchemaObject[];
+  counts: Record<string, number>;
+};
+
 export type ServiceResponse<T> = {
   success: boolean;
   data?: T;
@@ -133,6 +139,7 @@ export type OpfsDownloadResult = {
 type Target = DatabaseTarget | null | undefined;
 type Command =
   | { type: "objects" }
+  | { type: "overview"; includeObjects: boolean }
   | { type: "storage" }
   | { type: "completions" }
   | { type: "console"; sql: string }
@@ -154,6 +161,7 @@ type Command =
   | { type: "version" };
 
 type Results = {
+  overview: DatabaseOverview;
   objects: SchemaObject[];
   storage: {
     directory: string;
@@ -307,12 +315,48 @@ async function inspectDatabase(
           "The active database has no Web SQLite directory in OPFS.",
         );
       }
+      case "overview":
       case "objects": {
-        return ok(
-          await query(
-            "SELECT type, name, tbl_name AS tableName, sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' ORDER BY type, name COLLATE NOCASE",
-          ),
+        if (command.type === "overview" && !command.includeObjects) {
+          return ok({
+            version: (await db.devTool?.getInfo?.())?.version ?? null,
+            objects: [],
+            counts: {},
+          });
+        }
+        const objects = await query(
+          "SELECT type, name, tbl_name AS tableName, sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' ORDER BY type, name COLLATE NOCASE",
         );
+        if (command.type === "objects") {
+          return ok(objects);
+        }
+        const version = (await db.devTool?.getInfo?.())?.version ?? null;
+        const tables = objects.filter(
+          (o) => o.type === "table" && typeof o.name === "string",
+        );
+        const counts: Record<string, number> = Object.create(null);
+        // Avoid a separate round trip per table and expensive scans of large catalogs.
+        if (tables.length && tables.length <= 32) {
+          const sql = tables
+            .map(
+              ({ name }) =>
+                'SELECT count(*) AS n FROM main."'
+                + String(name).replaceAll('"', '""')
+                + '"',
+            )
+            .join(" UNION ALL ");
+          try {
+            const rows = await query(sql);
+            tables.forEach(({ name }, i) => {
+              if (Number.isSafeInteger(rows[i]?.n)) {
+                counts[String(name)] = Number(rows[i].n);
+              }
+            });
+          } catch {
+            // A virtual table may require a module that is unavailable on this connection.
+          }
+        }
+        return ok({ objects, version, counts });
       }
       case "completions": {
         const rows = await query(
@@ -479,7 +523,9 @@ async function request<C extends Command>(
   target: Target,
   command: C,
 ): Promise<ServiceResponse<Results[C["type"]]>> {
-  const selection = currentSelection(target);
+  // Only the read-only navigator can inspect a sibling before it is selected.
+  const selection =
+    command.type === "overview" ? target : currentSelection(target);
   const stale = {
     success: false,
     stale: true,
@@ -508,7 +554,7 @@ async function request<C extends Command>(
         }),
       ],
     });
-    if (selection !== currentSelection(target)) {
+    if (command.type !== "overview" && selection !== currentSelection(target)) {
       return stale;
     }
     if (!reply.success || !reply.data) {
@@ -538,12 +584,16 @@ async function request<C extends Command>(
     return { success: true, data };
   } catch (error) {
     return error instanceof StaleDocumentError
-      || selection !== currentSelection(target)
+      || (command.type !== "overview" && selection !== currentSelection(target))
       ? stale
       : { success: false, error: String(error) };
   }
 }
 
+export const getDatabaseOverview = (
+  target: DatabaseTarget,
+  includeObjects = true,
+) => request(target, { type: "overview", includeObjects });
 export const getObjects = (target: Target) =>
   request(target, { type: "objects" });
 export const getCompletions = (target: Target) =>
@@ -607,7 +657,7 @@ export type OpfsScope = Results["storage"] & { target: DatabaseTarget };
 export const getStorage = (target: Target) =>
   request(target, { type: "storage" });
 
-function inScope(scope: OpfsScope, path: string) {
+export function inScope(scope: OpfsScope, path: string) {
   return (
     currentSelection(scope.target)
     && path.startsWith(scope.directory + "/")
@@ -615,8 +665,12 @@ function inScope(scope: OpfsScope, path: string) {
   );
 }
 
+export function isSQLite(path: string) {
+  return /\.(?:db|sqlite3?)$/i.test(path);
+}
+
 export function isDatabaseFile(path: string) {
-  return /\.sqlite3(?:-.*)?$/i.test(path.split("/").at(-1) ?? "");
+  return /\.(?:sqlite3?|db)(?:-.*)?$/i.test(path.split("/").at(-1) ?? "");
 }
 
 function protectedPath(scope: OpfsScope, path: string) {
@@ -817,75 +871,88 @@ export const getOpfsFiles = async (
   });
 };
 
+export const downloadOpfsFile = (scope: OpfsScope, path: string) =>
+  saveFile(scope, path);
+
+export async function exportCurrent(target: DatabaseTarget) {
+  const storage = await getStorage(target);
+  if (!storage.data) {
+    return { success: false, error: storage.error };
+  }
+  const { directory, activeFile } = storage.data;
+  const version = activeFile
+    .split("/")
+    .at(-1)!
+    .replace(/(?:\.dev)?\.sqlite3$/, "");
+  const name = target.name.replace(/[\\/:*?"<>|\p{Cc}]/gu, "_");
+  return saveFile(
+    { ...storage.data, target },
+    directory + "/" + activeFile,
+    name + "-" + (version === "default" ? "0.0.0" : version) + ".sqlite3",
+  );
+}
+
 /** File URLs belong to the page origin. Trigger the download in that document. */
-export const downloadOpfsFile = async (
+async function saveFile(
   scope: OpfsScope,
   path: string,
-): Promise<ServiceResponse<OpfsDownloadResult>> => {
+  exportName = "",
+): Promise<ServiceResponse<OpfsDownloadResult>> {
   if (!inScope(scope, path)) {
     return outside;
   }
   return inspectedWindowBridge.execute({
     options: { database: scope.target },
-    func: async (filePath: string) => {
+    func: async (
+      filePath: string,
+      target: DatabaseTarget,
+      exportName: string,
+    ) => {
       try {
-        const ok = <T>(data: T) => ({ success: true as const, data });
-        const fail = (message: string) => ({
-          success: false as const,
-          error: message,
-        });
-
-        // Phase 1: Resolve file handle from path
-        if (typeof navigator === "undefined" || !navigator.storage) {
-          return fail("OPFS not supported in this browser");
+        const registry = window as unknown as Record<
+          symbol,
+          (name: string, id: string) => DBInterface | undefined
+        >;
+        const resolve = () =>
+          registry[Symbol.for("web-sqlite-devtools.resolve")]?.(
+            target.name,
+            target.instanceId,
+          );
+        const db = resolve();
+        if (!db) {
+          throw new Error("The selected connection closed.");
         }
-
-        const root = await navigator.storage.getDirectory();
-
-        // Split path into segments and navigate
-        const segments = filePath.split("/").filter(Boolean);
-        if (segments.length === 0) {
-          return fail("Invalid path: empty path");
+        const segments = filePath.split("/");
+        const filename = segments.pop()!;
+        let dir = await navigator.storage.getDirectory();
+        for (const segment of segments) {
+          dir = await dir.getDirectoryHandle(segment);
         }
-
-        // Navigate to parent directory
-        let currentDir = root;
-        for (let i = 0; i < segments.length - 1; i++) {
-          try {
-            currentDir = await currentDir.getDirectoryHandle(segments[i], {
-              create: false,
-            });
-          } catch {
-            return fail(`Path not found: ${filePath}`);
+        const file = await (await dir.getFileHandle(filename)).getFile();
+        if (exportName) {
+          const [main] = await db.query<{ file: string }>(
+            "SELECT file FROM pragma_database_list WHERE name='main'",
+          );
+          if (main?.file.replace(/^\//, "") !== filePath) {
+            throw new Error("The current migration changed. Export again.");
           }
         }
-
-        // Get file handle
-        const filename = segments[segments.length - 1];
-        let fileHandle: FileSystemFileHandle;
-        try {
-          fileHandle = await currentDir.getFileHandle(filename, {
-            create: false,
-          });
-        } catch {
-          return fail(`File not found: ${filePath}`);
+        if (resolve() !== db) {
+          throw new Error("The selected connection changed.");
         }
-
-        // Phase 2: Read file and create blob URL
-        const file = await fileHandle.getFile();
         const link = document.createElement("a");
         link.href = URL.createObjectURL(file);
-        link.download = filename;
+        link.download = exportName || filename;
         link.click();
         setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-        return ok({ filename });
+        return { success: true, data: { filename: link.download } };
       } catch (error) {
-        return { success: false as const, error: String(error) };
+        return { success: false, error: String(error) };
       }
     },
-    args: [path],
+    args: [path, scope.target, exportName],
   });
-};
+}
 
 export const deleteOpfsFile = async (
   scope: OpfsScope,

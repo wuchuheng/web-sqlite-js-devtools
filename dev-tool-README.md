@@ -66,6 +66,10 @@ graph TB
 
 ## Quick Start
 
+[Web SQLite DevTools 2.0.0-beta.2](README.md#load-the-extension) adds **Tables**, **Query**, **Log**, **Migrations** and **OPFS** to the SQLite panel. **Settings → About** reports the extension version. The panel footer shows the page's library and SQLite versions when the connection exposes them. Change the light or dark theme in **Settings** or the sidebar.
+
+From this checkout, run `./start-chromuim.sh` after installing dependencies. If Chromium reuses the running profile, reload the extension in `chrome://extensions`, reload the inspected page, then close and reopen DevTools.
+
 The [Playground](https://web-sqlite-js.wuchuheng.com/#playground) runs `web-sqlite-js@2.4.0-beta.1`. Choose **Try it live** and look for `window.sqlite["local-demo"]`. To run this version in your own test app, use `npm install --save-exact web-sqlite-js@2.4.0-beta.1`. Review the [OPFS storage change](#opfs-structure) before upgrading.
 
 Read the current window's connections in the console or through DevTools. Both `openDB("users")` and `openDB("users.sqlite3")` use the key `users`. Only one of them can be open at a time in the same window. Each iframe has its own collection.
@@ -77,11 +81,11 @@ if (db) console.table(await db.query("SELECT 1 AS ok"));
 
 Each snapshot is read-only. Its values are the actual application connections, so SQL writes and calls to `close()` affect the application. To see later changes, read `window.sqlite` again. Listeners can subscribe before the first import.
 
-| Event on `window` | When it fires | What to read |
-| --- | --- | --- |
-| `web-sqlite:ready` | Once when the collection becomes available, even if empty | `Object.keys(window.sqlite)` |
-| `web-sqlite:opened` | After a successful open | `window.sqlite[event.detail.dbName]` |
-| `web-sqlite:closed` | After a successful close | `event.detail.dbName` identifies the removed key |
+| Event on `window`   | When it fires                                             | What to read                                     |
+| ------------------- | --------------------------------------------------------- | ------------------------------------------------ |
+| `web-sqlite:ready`  | Once when the collection becomes available, even if empty | `Object.keys(window.sqlite)`                     |
+| `web-sqlite:opened` | After a successful open                                   | `window.sqlite[event.detail.dbName]`             |
+| `web-sqlite:closed` | After a successful close                                  | `event.detail.dbName` identifies the removed key |
 
 Install the listeners first and take one initial snapshot. Past events are never replayed. A failed open or close produces no lifecycle event. Unloading the page does not guarantee a final close notification.
 
@@ -390,6 +394,8 @@ db.onLog((log) => {
 
 ### Get Release History
 
+In **Migrations**, select a history entry to inspect its original **SQL**, optional seed or **Config**. The **Current** marker identifies the active version. **Preview data** opens a read-only copy of the selected file without switching the application to it.
+
 ```typescript
 const db = window.sqlite?.["local-demo"];
 if (!db) throw new Error("Choose Try it live first");
@@ -399,6 +405,8 @@ console.table(await db.devTool.getReleases());
 
 ### Dev Tooling
 
+In **Migrations**, open the **Development tools** wrench. **New version** and **Roll back** require a review and confirmation. **Seed preview** runs only the supplied SQL on a temporary copy of the active version. It skips any draft migration. The following example uses the corresponding library methods.
+
 ```typescript
 const db = window.sqlite?.["local-demo"];
 if (!db) throw new Error("Choose Try it live first");
@@ -406,7 +414,9 @@ const { version } = await db.devTool.getInfo();
 if (version !== "0.0.0") throw new Error("Use a fresh practice database");
 
 // Test seed SQL on a temporary copy of the current version.
-await db.devTool.previewSeed("UPDATE users SET username = 'Preview' WHERE id = 1");
+await db.devTool.previewSeed(
+  "UPDATE users SET username = 'Preview' WHERE id = 1",
+);
 
 // Create a persistent dev copy and switch the app to it.
 await db.devTool.release(
@@ -567,6 +577,10 @@ local-demo/
 ```
 
 The initial version `0.0.0` is reserved. Use strictly increasing `x.y.z` versions without leading zeros. Formal releases use `versions/<version>.sqlite3`. To locate the active file, read `SELECT file FROM pragma_database_list WHERE name = 'main'`. The `filename` from `getInfo()` identifies the directory.
+
+In **OPFS**, the active file is labeled **Current** and the metadata file **System**. Open a SQLite file up to **32 MiB** to browse its tables, run read-only SQL and see a separate log for that preview. Download larger files for local inspection.
+
+**Pause writes before downloading.** A concurrent write can leave a download incomplete. **Export** saves the active database. **Download** beside a file saves that specific file.
 
 Back up your application data before upgrading. Earlier `2.3.1` and `2.4.0-beta.0` pages use `local-demo.sqlite3/default.sqlite3` and `local-demo.sqlite3/release.sqlite3`. The extension recognizes both layouts. The new library does not migrate the old files.
 

@@ -50,6 +50,10 @@ export default defineConfig(({ mode }) => {
         generateBundle() {
           for (const [fileName, source] of [
             ["LICENSE", "LICENSE"],
+            [
+              "sqlite-wasm.LICENSE.txt",
+              "node_modules/@sqlite.org/sqlite-wasm/LICENSE.md",
+            ],
             ["web-sqlite-js.LICENSE.txt", "node_modules/web-sqlite-js/LICENSE"],
           ]) {
             this.emitFile({

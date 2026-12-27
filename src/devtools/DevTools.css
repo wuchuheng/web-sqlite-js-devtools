@@ -1,13 +1,13 @@
 :root,
 .devtools-panel {
   --paper: #f7f4ec;
-  --surface: #fffef9;
+  --surface: #fffdf8;
   --soft: #edece2;
   --line: #dad9cb;
   --ink: #252b27;
   --muted: #555c56;
   --brand: #186044;
-  --tint: #22764f14;
+  --tint: #e3f1e9;
   --danger: #a13221;
   color-scheme: light;
 }
@@ -31,6 +31,10 @@
   height: 100%;
   background: var(--paper);
   color: var(--ink);
+  font:
+    12px/1.45 Arial,
+    "Helvetica Neue",
+    sans-serif;
   --mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
   --color-gray-100: var(--soft);
   --color-gray-200: var(--line);
@@ -391,20 +395,149 @@
   font-size: 14px;
   flex: none;
 }
-.db-current {
-  margin-left: auto;
-  color: var(--muted);
-  max-width: 35%;
-  font: 11px var(--mono);
+.db-masthead,
+.db-migration,
+.db-masthead button,
+.db-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
-.db-current::before {
+.db-masthead {
+  flex: none;
+  min-height: 48px;
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.db-masthead strong {
+  font-size: 14px;
+  font-weight: 650;
+  max-width: 42%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 2px;
+}
+.db-masthead strong::before {
   content: "";
   display: inline-block;
-  background: var(--brand);
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
-  margin-right: 6px;
+  background: #1f945b;
+  box-shadow: 0 0 0 3px var(--tint);
+  margin: 0 12px 1px 2px;
+}
+.db-migration {
+  min-width: 0;
+  padding-left: 16px;
+  border-left: 1px solid var(--line);
+  margin-left: 6px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.db-migration code {
+  font: 600 13px var(--mono);
+  color: var(--brand);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.db-migration b,
+.monitor-version {
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 6px;
+  color: var(--brand);
+  background: var(--tint);
+}
+.db-masthead button {
+  cursor: pointer;
+  margin-left: auto;
+  background: var(--brand);
+  color: var(--surface);
+  padding: 6px 12px;
+  font-weight: 600;
+  border-radius: 5px;
+  transition: filter 0.15s;
+}
+.db-masthead button:hover {
+  filter: brightness(1.12);
+}
+.db-masthead button:disabled {
+  opacity: 0.6;
+}
+.db-masthead button:focus-visible {
+  outline-color: var(--surface);
+}
+.db-status {
+  flex: none;
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--muted);
+  padding: 5px 14px;
+  min-height: 28px;
+  font-size: 11px;
+}
+.db-session {
+  container-type: inline-size;
+}
+@container (max-width:540px) {
+  .db-masthead {
+    padding-inline: 9px;
+    gap: 5px;
+    min-height: 40px;
+  }
+  .db-masthead strong {
+    max-width: 33%;
+  }
+  .db-migration {
+    padding-left: 8px;
+    margin-left: 0;
+    gap: 4px;
+  }
+  .db-migration > span:first-child {
+    display: none;
+  }
+  .db-masthead button {
+    padding-inline: 8px;
+  }
+}
+@container (max-width:370px) {
+  .db-masthead strong::before {
+    display: none;
+  }
+  .db-masthead strong {
+    max-width: 24%;
+    font-size: 12px;
+  }
+  .db-migration code {
+    font-size: 11px;
+  }
+  .db-status {
+    font-size: 10px;
+    padding-inline: 6px;
+  }
+  .db-masthead button svg {
+    display: none;
+  }
+}
+@media (max-height: 370px) {
+  .db-status {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .db-viewport > :first-child {
+    animation: db-arrive 0.14s ease-out;
+  }
+  @keyframes db-arrive {
+    from {
+      opacity: 0.5;
+      transform: translateY(2px);
+    }
+  }
 }
 .db-alert {
   background: var(--paper);
@@ -790,9 +923,6 @@
   }
 }
 @media (max-width: 975px) {
-  .db-current {
-    display: none;
-  }
   .db-tabs a {
     padding-inline: 7px;
   }

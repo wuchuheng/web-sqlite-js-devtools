@@ -4,6 +4,7 @@ export class StaleDocumentError extends Error {}
 
 export type ExecuteOptions = {
   tabId?: number;
+  world?: "MAIN" | "ISOLATED";
   database?: DatabaseTarget;
 };
 
@@ -42,7 +43,7 @@ async function executeInMainWorld<Args extends unknown[], Result>(config: {
 
   const [reply] = await chrome.scripting.executeScript({
     target,
-    world: "MAIN",
+    world: options?.world ?? "MAIN",
     func,
     args: filteredArgs as Args,
   });

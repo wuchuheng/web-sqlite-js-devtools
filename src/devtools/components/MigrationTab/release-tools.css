@@ -104,8 +104,7 @@
   font: 12px/1.5 var(--mono);
   user-select: all;
 }
-.release-tools [role="status"],
-.release-history strong {
+.release-tools [role="status"] {
   color: var(--brand);
 }
 .release-info {
@@ -122,12 +121,6 @@
   background: var(--soft);
   border-radius: 4px;
 }
-.release-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
-  align-items: start;
-  gap: 24px;
-}
 .release-editor,
 .release-tools fieldset,
 .release-confirm {
@@ -135,10 +128,6 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 9px;
-}
-.release-editor > section {
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--line);
 }
 .release-confirm {
   background: var(--soft);
@@ -148,37 +137,9 @@
 .release-confirm p {
   color: var(--ink);
 }
-.release-history details {
-  font-size: 12px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--line);
-}
-.release-history strong {
-  margin-left: 6px;
-  background: var(--tint);
-  border-radius: 4px;
-  padding: 2px 5px;
-}
-.release-history summary:hover {
-  color: var(--brand);
-}
-.release-history :is(p, h4) {
-  margin-top: 8px;
-}
-.release-history pre {
-  background: var(--paper);
-  border-radius: 4px;
-  padding: 6px 8px;
-  max-height: 280px;
-  overflow: auto;
-  white-space: pre-wrap;
-}
 @container (max-width: 580px) {
   .release-tools {
     padding: 12px;
-  }
-  .release-layout {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 @container (max-width: 300px) {
@@ -186,4 +147,31 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 4px;
   }
+}
+.migration-dialog {
+  width: min(560px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  overflow: auto;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: 0 12px 60px #0003;
+  scrollbar-width: thin;
+}
+.migration-dialog::backdrop {
+  background: #101e1a66;
+}
+.migration-dialog .release-heading button {
+  padding: 6px;
+  font-size: 14px;
+}
+.migration-dialog .release-tools {
+  gap: 10px;
+}
+.release-tools button[aria-pressed="true"] {
+  color: var(--brand);
+  background: var(--tint);
+  border-color: var(--brand);
 }

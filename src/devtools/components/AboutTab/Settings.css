@@ -1,0 +1,239 @@
+.db-settings {
+  margin: auto;
+  padding: 0;
+  width: min(625px, 94vw);
+  height: min(395px, 92dvh);
+  max-width: 94vw;
+  max-height: 94dvh;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font-size: 12px;
+  box-shadow:
+    0 18px 55px #14291f30,
+    0 3px 9px #14291f18;
+  overflow: hidden;
+}
+
+.db-settings[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.db-settings::backdrop {
+  background: #14251c50;
+}
+
+.db-settings > header {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex: none;
+  padding: 7px 13px 7px 17px;
+  height: 43px;
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+}
+
+.db-settings > header > svg {
+  color: var(--brand);
+  font-size: 15px;
+}
+
+.db-settings :is(h2, h3) {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.db-settings h2 {
+  margin-right: auto;
+}
+
+.db-settings-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.db-settings-body nav {
+  flex: 0 0 148px;
+  padding: 11px 8px;
+  background: var(--paper);
+  border-right: 1px solid var(--line);
+  overflow: auto;
+}
+
+.db-settings-body nav button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  margin-bottom: 3px;
+  padding: 8px 11px;
+  border-radius: 5px;
+}
+
+.db-settings-body nav svg {
+  font-size: 15px;
+}
+
+.db-settings-body nav button:hover {
+  color: var(--brand);
+  background: var(--soft);
+}
+
+.db-settings-body nav button[aria-current="true"] {
+  color: var(--brand);
+  background: var(--tint);
+  font-weight: 600;
+}
+
+.db-settings-page {
+  min-width: 0;
+  flex: 1;
+  overflow: auto;
+  padding: 18px 22px;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+
+.db-settings-page p {
+  margin: 9px 0 11px;
+  color: var(--muted);
+  line-height: 1.55;
+}
+
+.db-settings-page section + section {
+  margin-top: 24px;
+}
+
+.db-key {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+  min-height: 38px;
+  border-bottom: 1px solid var(--soft);
+}
+
+.db-key kbd {
+  padding: 2px 6px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  font: 11px/1.45 var(--mono);
+  white-space: nowrap;
+}
+
+.db-about-intro {
+  display: flex;
+  gap: 13px;
+  align-items: center;
+  margin-bottom: 13px;
+}
+
+.db-about-intro > div > div {
+  color: var(--muted);
+  font: 11px var(--mono);
+  margin-top: 3px;
+}
+
+.db-about-links > div {
+  display: flex;
+  align-items: center;
+  min-height: 30px;
+  gap: 12px;
+  padding: 5px 0;
+  border-top: 1px solid var(--soft);
+}
+
+.db-about-links dt {
+  flex: 0 0 82px;
+  color: var(--muted);
+}
+
+.db-about-links dd {
+  overflow-wrap: anywhere;
+}
+
+.db-about-links a {
+  color: var(--brand);
+}
+
+.db-about-links a:hover {
+  text-decoration: underline;
+}
+
+.db-about-links svg {
+  display: inline;
+  vertical-align: -1px;
+  margin-left: 4px;
+}
+
+@media (max-width: 550px) {
+  .db-settings-body nav {
+    flex-basis: 95px;
+    padding: 8px 4px;
+  }
+
+  .db-settings-body nav button {
+    padding-inline: 5px;
+    gap: 5px;
+  }
+
+  .db-settings-body nav svg {
+    font-size: 13px;
+  }
+
+  .db-settings-page {
+    padding: 13px 10px;
+  }
+
+  .db-about-intro {
+    gap: 6px;
+  }
+
+  .db-about-intro img {
+    width: 34px;
+    height: 36px;
+  }
+
+  .db-settings-page h3 {
+    font-size: 13px;
+  }
+
+  .db-about-links > div {
+    flex-wrap: wrap;
+    gap: 2px;
+  }
+
+  .db-about-links dt {
+    flex-basis: 100%;
+  }
+
+  .db-key {
+    flex-wrap: wrap;
+    padding: 6px 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .db-settings[open] {
+    animation: settings-appear 160ms ease-out;
+  }
+
+  .db-settings-page {
+    animation: settings-appear 130ms ease-out;
+  }
+
+  @keyframes settings-appear {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
+}

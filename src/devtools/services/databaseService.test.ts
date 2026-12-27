@@ -17,6 +17,8 @@ import {
   deleteOpfsDirectory,
   deleteOpfsFile,
   downloadOpfsFile,
+  exportCurrent,
+  getDatabaseOverview,
   getFileContent,
   getReleases,
   getTableList,
@@ -25,6 +27,7 @@ import {
 } from "./databaseService";
 import {
   receiveLog,
+  observeMigration,
   receiveChange,
   selectedRevision,
   clearLogs,
@@ -118,6 +121,14 @@ test("only the selected document and live instance receive commands, replies and
   equal((await getDbVersion(target)).data?.version, "2.0.0");
   ok((await execSQL(other, "wrong frame")).stale);
   equal(calls, 0);
+  deepStrictEqual((await getDatabaseOverview(target, false)).data, {
+    version: null,
+    objects: [],
+    counts: {},
+  });
+  ok(
+    !(await getDatabaseOverview({ ...target, instanceId: "replaced" })).success,
+  );
 
   await t.test(
     "OPFS uses the active file and never falls back to the root or a sibling",
@@ -291,6 +302,12 @@ test("only the selected document and live instance receive commands, replies and
         await resolveObjectURL(downloaded[1].href)?.text(),
         nested.activeFile,
       );
+      ok((await exportCurrent(target)).success);
+      equal(downloaded[2].download, name + "-1.1.0.sqlite3");
+      equal(
+        await resolveObjectURL(downloaded[2].href)?.text(),
+        nested.activeFile,
+      );
       for (const response of [
         await downloadOpfsFile(scope, `${name}.sqlite3/default.sqlite3`),
         await downloadOpfsFile(scope, `${path}/../metadata.sqlite3`),
@@ -301,7 +318,7 @@ test("only the selected document and live instance receive commands, replies and
       ]) {
         ok(response.error?.includes("selected database"));
       }
-      equal(downloaded.length, 2);
+      equal(downloaded.length, 3);
     },
   );
 
@@ -321,6 +338,20 @@ test("only the selected document and live instance receive commands, replies and
   deepStrictEqual(selectedLogs(target), [log]);
   clearLogs(target);
   deepStrictEqual(selectedLogs(target), []);
+  observeMigration(target, "0.0.0", "release");
+  receiveLog(log);
+  observeMigration(other, "9.0.0", "dev");
+  observeMigration(target, "0.0.1", "dev");
+  receiveLog(log);
+  deepStrictEqual(
+    selectedLogs(target).map((row) => [row.migration, row.previousMigration]),
+    [
+      ["0.0.0", undefined],
+      ["0.0.1 Dev", "0.0.0"],
+      ["0.0.1 Dev", undefined],
+    ],
+  );
+  clearLogs(target);
   receiveChange(other);
   equal(selectedRevision(target), 0);
   const legacyResult = await executeSQL(target, "INSERT RETURNING");

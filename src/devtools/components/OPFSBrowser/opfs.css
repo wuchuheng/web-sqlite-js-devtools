@@ -1,91 +1,275 @@
 .opfs-browser {
-  container-type: inline-size;
-  background: var(--surface);
   color: var(--ink);
-  --color-white: var(--surface);
-  --color-slate-50: var(--paper);
-  --color-slate-100: var(--soft);
-  --color-slate-200: var(--line);
-  --color-slate-300: var(--line);
-  --color-slate-500: var(--muted);
-  --color-slate-600: var(--muted);
-  --color-slate-700: var(--ink);
-  --color-slate-800: var(--ink);
-  --color-slate-900: var(--ink);
-  --color-emerald-500: var(--brand);
-  --color-emerald-600: var(--brand);
-  --color-blue-500: var(--brand);
-  --color-red-500: var(--danger);
-  --text-sm: 12px;
-  --text-base: 13px;
+  font-size: 13px;
+  max-width: 1080px;
+  margin: auto;
+  padding: 18px 20px 28px;
+  --opfs-indent: 24px;
+  --opfs-columns: minmax(0, 1fr) 118px 82px 82px;
+  --opfs-blue: #315f9f;
+  --opfs-gold: #8e5300;
+}
+.devtools-panel[data-theme="dark"] .opfs-browser {
+  --opfs-blue: #a5c8ff;
+  --opfs-gold: #f4ca85;
+}
+.opfs-heading,
+.opfs-actions,
+.opfs-hint,
+.opfs-name,
+.opfs-actions button {
+  display: flex;
+  align-items: center;
 }
 .opfs-heading {
-  display: flex;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.opfs-heading h2 {
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.35px;
+}
+.opfs-heading > svg {
+  width: 17px;
+  height: 17px;
+  color: var(--brand);
+}
+.opfs-heading small,
+.opfs-hint,
+.opfs-browser > p {
+  font-size: 12px;
+  color: var(--muted);
+}
+.opfs-heading small {
+  margin-left: auto;
+}
+.opfs-hint {
   gap: 8px;
-  align-items: center;
-  color: var(--brand);
-  background: var(--paper);
-  font-size: 13px;
-  font-weight: 600;
-  padding: 6px 14px;
-  border-bottom: 1px solid var(--line);
+  margin: 12px 0;
 }
-.opfs-heading code {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font: 12px var(--mono);
-}
-.opfs-role {
-  display: block;
-  color: var(--brand);
-  font-size: 11px;
+.opfs-browser [role="alert"] {
+  color: var(--danger);
+  overflow-wrap: anywhere;
 }
 .opfs-tree {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.opfs-row {
+  min-height: 40px;
+  position: relative;
+  padding: 0 10px;
+  text-align: left;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+}
+.opfs-columns,
+.opfs-file {
+  display: grid;
+  grid-template-columns: var(--opfs-columns);
+  align-items: center;
+  gap: 9px;
+}
+.opfs-columns {
+  min-height: 33px;
   background: var(--paper);
-  border-color: var(--line);
-  max-width: 60%;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
 }
-.opfs-tree .group {
-  padding-block: 4px;
+.opfs-columns > :first-child {
+  padding-left: 5px;
 }
-.opfs-tree .group:focus-visible {
-  outline: 1px solid var(--brand);
-  outline-offset: -1px;
+.opfs-columns > :last-child {
+  text-align: center;
+}
+.opfs-branch {
+  margin-left: var(--opfs-indent);
+  position: relative;
+}
+.opfs-branch > :is(.opfs-folder, .opfs-row) {
+  position: relative;
+}
+.opfs-branch > :is(.opfs-folder, .opfs-row)::before {
+  content: "";
+  position: absolute;
+  left: calc(5px - var(--opfs-indent) / 2);
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--line);
+  z-index: 1;
+  pointer-events: none;
+}
+.opfs-branch > :is(.opfs-folder, .opfs-row):last-child::before {
+  bottom: calc(100% - 20px);
+}
+.opfs-branch > :is(.opfs-folder, .opfs-row)::after {
+  content: "";
+  position: absolute;
+  left: calc(5px - var(--opfs-indent) / 2);
+  top: 19px;
+  width: calc(var(--opfs-indent) / 2 + 3px);
+  height: 1px;
+  background: var(--line);
+}
+.opfs-name {
+  width: 100%;
+  gap: 7px;
+  min-width: 0;
+  font-weight: 600;
+  text-align: left;
+}
+.opfs-name svg,
+.opfs-hint svg,
+.opfs-actions svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.opfs-name > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.opfs-name[aria-expanded] {
+  background: color-mix(in srgb, var(--paper) 52%, var(--surface));
+}
+.opfs-name[aria-expanded] svg:first-child {
+  color: var(--muted);
+}
+.opfs-name[aria-expanded] svg:nth-child(2) {
+  color: #bf8416;
+  fill: #f4bc5055;
+}
+.opfs-name small {
+  margin-left: 3px;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.opfs-file .opfs-name {
+  font: 12px var(--mono);
+  height: 100%;
+  padding-left: 12px;
+}
+.opfs-file .opfs-name svg,
+.opfs-actions button:first-child {
+  color: var(--brand);
+}
+.opfs-file[data-role="Current"] {
+  background: color-mix(in srgb, var(--tint) 58%, transparent);
+}
+.opfs-file:hover,
+.opfs-name[aria-expanded]:hover {
+  background: var(--tint);
+}
+.opfs-role {
+  display: inline-block;
+  background: var(--tint);
+  color: var(--brand);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 4px;
+}
+.opfs-file[data-role="Release"] .opfs-role {
+  background: #678ef325;
+  color: var(--opfs-blue);
+}
+.opfs-file[data-role="Default"] .opfs-role {
+  background: #f6b32b28;
+  color: var(--opfs-gold);
+}
+.opfs-file[data-role="System"] .opfs-role {
+  background: var(--soft);
+  color: var(--muted);
+}
+.opfs-size {
+  color: var(--muted);
+  text-align: right;
+  white-space: nowrap;
+}
+.opfs-file .opfs-size {
+  font: 12px var(--mono);
+}
+.opfs-actions {
+  justify-content: center;
+  gap: 2px;
+  color: var(--muted);
+}
+.opfs-actions button {
+  height: 28px;
+  width: 27px;
+  border-radius: 4px;
+  justify-content: center;
+}
+.opfs-actions button:hover {
+  background: var(--soft);
+  color: var(--brand);
+}
+.opfs-actions button[aria-label^="Delete"]:hover {
+  color: var(--danger);
+}
+.opfs-actions button:disabled {
+  opacity: 0.45;
 }
 .opfs-note {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
   text-align: center;
   flex-direction: column;
+  gap: 10px;
   padding: 14px;
   color: var(--muted);
   height: 100%;
   font-size: 12px;
   overflow-wrap: anywhere;
 }
-.opfs-note svg,
-.opfs-note strong {
-  color: var(--brand);
-}
-.opfs-note code {
-  max-width: 100%;
-}
-@container (max-width: 575px) {
-  .opfs-body {
-    flex-direction: column;
+@container (max-width:640px) {
+  .opfs-browser {
+    --opfs-columns: minmax(0, 1fr) 78px 65px 78px;
+    --opfs-indent: 17px;
+    padding: 12px;
   }
-  .opfs-tree {
-    width: 100% !important;
-    max-width: none;
-    max-height: 45%;
-    min-height: 72px;
-    border-right: none;
-    border-bottom: 1px solid var(--line);
+  .opfs-file .opfs-name {
+    padding-left: 2px;
   }
-  .opfs-tree + div:not(.flex-1) {
+  .opfs-file,
+  .opfs-columns {
+    gap: 4px;
+    padding: 0 6px;
+  }
+  .opfs-heading small {
     display: none;
+  }
+}
+@container (max-width:470px) {
+  .opfs-browser {
+    --opfs-columns: minmax(0, 1fr) 62px 72px;
+    --opfs-indent: 13px;
+    padding: 10px 7px;
+  }
+  .opfs-size {
+    display: none;
+  }
+  .opfs-file .opfs-name {
+    font-size: 11px;
+    gap: 4px;
+  }
+  .opfs-actions button {
+    width: 23px;
+  }
+  .opfs-role {
+    font-size: 10px;
+    padding: 2px 4px;
+  }
+  .opfs-name[aria-expanded] {
+    padding: 0 5px;
+  }
+  .opfs-branch > :is(.opfs-folder, .opfs-row)::after {
+    width: 6px;
   }
 }

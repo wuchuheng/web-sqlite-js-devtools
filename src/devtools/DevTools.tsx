@@ -14,8 +14,6 @@ import { ExplorerProvider } from "./components/TablesTab/ExplorerContext";
 import { objectPath } from "./components/TablesTab/explorer";
 import { QueryTab } from "./components/QueryTab";
 import { MigrationTab } from "./components/MigrationTab";
-import { SeedTab } from "./components/SeedTab";
-import { AboutTab } from "./components/AboutTab";
 import { LogView } from "./components/LogTab/LogView";
 import { OPFSGallery } from "./components/OPFSBrowser";
 import { KeyboardShortcutsHelp } from "./components/KeyboardShortcutsHelp";
@@ -34,6 +32,15 @@ const DevToolsContent = () => {
   const { pathname } = useLocation();
   const firstArrival = useRef(true);
   const [collapsed, setCollapsed] = useState(false);
+  const [dark, setDark] = useState(
+    () =>
+      (localStorage.getItem("panel-theme") ?? chrome.devtools.panels.themeName)
+      === "dark",
+  );
+  const onThemeToggle = () => {
+    localStorage.setItem("panel-theme", dark ? "light" : "dark");
+    setDark(!dark);
+  };
   const queryExecuteRef = useRef<(() => void) | null>(null);
   const queryClearRef = useRef<(() => void) | null>(null);
   const queryToggleHistoryRef = useRef<(() => void) | null>(null);
@@ -72,12 +79,14 @@ const DevToolsContent = () => {
   return (
     <div
       className={`devtools-panel${collapsed ? " is-compact" : ""}`}
-      data-theme={chrome.devtools.panels?.themeName}
+      data-theme={dark ? "dark" : "light"}
     >
       <Sidebar
         isCollapsed={collapsed}
         onToggle={() => setCollapsed((value) => !value)}
         onHelp={openHelp}
+        dark={dark}
+        onThemeToggle={onThemeToggle}
       />
       <main className="db-workspace">
         <Routes>
@@ -100,8 +109,6 @@ const DevToolsContent = () => {
             />
             <Route path="logs" element={<LogView />} />
             <Route path="migration" element={<MigrationTab />} />
-            <Route path="seed" element={<SeedTab />} />
-            <Route path="about" element={<AboutTab />} />
             <Route path="opfs" element={<OPFSGallery />} />
           </Route>
 
@@ -112,6 +119,8 @@ const DevToolsContent = () => {
         isOpen={isHelpOpen}
         onClose={closeHelp}
         categories={shortcutCategories}
+        dark={dark}
+        onThemeToggle={onThemeToggle}
       />
     </div>
   );

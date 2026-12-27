@@ -121,11 +121,11 @@
   padding: 0;
 }
 .monitor-list li {
-  padding: 7px 12px 10px;
+  padding: 9px 12px;
   border-bottom: 1px solid var(--line);
   border-left: 3px solid transparent;
   content-visibility: auto;
-  contain-intrinsic-size: auto 68px;
+  contain-intrinsic-size: auto 45px;
 }
 .monitor-list li:hover {
   background: var(--soft);
@@ -203,5 +203,70 @@
   }
   .monitor-meta {
     gap: 4px 6px;
+  }
+}
+
+.monitor-bar select {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 4px 7px;
+  max-width: 140px;
+}
+.monitor-bar b {
+  font-size: 13px;
+  font-weight: 600;
+  margin-right: 6px;
+}
+.monitor-version {
+  font: 11px var(--mono);
+  padding: 2px 6px;
+  border-radius: 4px;
+  color: var(--brand);
+  background: var(--tint);
+}
+.monitor-list .monitor-switch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  color: var(--brand);
+  padding-block: 12px;
+  background: var(--tint);
+}
+.monitor-switch time {
+  color: var(--muted);
+  font: 11px var(--mono);
+}
+
+.monitor-list time {
+  font: 11px var(--mono);
+  min-width: 90px;
+}
+.monitor-meta .monitor-summary {
+  min-width: 100px;
+  flex: 1;
+  text-align: left;
+  color: var(--ink);
+}
+.monitor-list .monitor-summary code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.monitor-list .is-error .monitor-summary {
+  color: var(--danger);
+}
+.monitor-event {
+  padding: 8px;
+  margin-top: 6px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+@container (max-width: 530px) {
+  .monitor-meta .monitor-summary {
+    order: 1;
+    flex-basis: 100%;
   }
 }

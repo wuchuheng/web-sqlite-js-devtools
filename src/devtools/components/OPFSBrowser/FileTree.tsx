@@ -1,553 +1,161 @@
+import { useId, useState, type KeyboardEvent } from "react";
 import {
-  useState,
-  useCallback,
-  useEffect,
-  useRef,
-  type ReactNode,
-} from "react";
-import { FaDatabase } from "react-icons/fa6";
+  FiChevronDown,
+  FiChevronRight,
+  FiDatabase,
+  FiDownload,
+  FiEye,
+  FiFileText,
+  FiFolder,
+  FiTrash2,
+} from "react-icons/fi";
+import { useInspectedWindowRequest } from "../../hooks/useInspectedWindowRequest";
 import {
-  FaFile,
-  FaDownload,
-  FaRegFileImage,
-  FaFolder,
-  FaFolderOpen,
-} from "react-icons/fa";
-import { IoMdTrash } from "react-icons/io";
-import { TiDocumentText } from "react-icons/ti";
-import { LuFileJson } from "react-icons/lu";
-import {
-  databaseService,
-  isDatabaseFile,
+  getOpfsFiles,
+  type OpfsFileEntry,
   type OpfsScope,
-} from "@/devtools/services/databaseService";
-import { useInspectedWindowRequest } from "@/devtools/hooks/useInspectedWindowRequest";
-import type { OpfsFileEntry } from "@/devtools/services/databaseService";
-import { TreeLines } from "./TreeLines";
+} from "../../services/databaseService";
+import { canDelete, fileCount, fileRole, isSQLite, sortedFiles } from "./files";
 
-/**
- * Get directory counts for display (TASK-322)
- *
- * @remarks
- * - Pure function with no side effects
- * - Uses entry.itemCount for file/directory counts
- * - Returns formatted string for display
- * - Returns empty string for files (not directories)
- *
- * @param entry - OpfsFileEntry to calculate counts for
- * @returns Formatted count string (e.g., "3 files 2 dirs") or empty string for files
- *
- * @example
- * ```ts
- * const counts = getDirectoryCounts(entry); // "3 files 2 dirs"
- * ```
- */
-const getDirectoryCounts = (entry: OpfsFileEntry): string => {
-  // 1. Only directories have itemCount to display
-  if (entry.type !== "directory") {
-    return "";
-  }
-
-  // 2. Get itemCount or default to zeros
-  const { files, directories } = entry.itemCount ?? {
-    files: 0,
-    directories: 0,
-  };
-
-  const fileCount = `${files} ${files === 1 ? "file" : "files"}`;
-  if (!directories) {
-    return fileCount;
-  }
-  const dirCount = `${directories} ${directories === 1 ? "dir" : "dirs"}`;
-  return files ? `${fileCount} ${dirCount}` : dirCount;
-};
-
-/**
- * Get file extension from filename (TASK-326)
- *
- * @remarks
- * - Pure function with no side effects
- * - Extracts extension using lastIndexOf('.')
- * - Returns lowercase extension with dot
- * - Returns empty string if no extension found
- *
- * @param filename - File name to extract extension from
- * @returns File extension with dot (e.g., ".txt") or empty string
- *
- * @example
- * ```ts
- * const ext = getFileExtension("database.sqlite3"); // ".sqlite3"
- * const ext2 = getFileExtension("README"); // ""
- * ```
- */
-const getFileExtension = (filename: string): string => {
-  // 1. Find last dot position
-  const idx = filename.lastIndexOf(".");
-
-  // 2. Return empty string if no dot found
-  if (idx === -1) {
-    return "";
-  }
-
-  // 3. Return lowercase extension with dot
-  return filename.substring(idx).toLowerCase();
-};
-
-/**
- * Get icon component based on file type and expansion state (TASK-326)
- *
- * @remarks
- * - Pure function with no side effects
- * - Returns icon component based on file extension
- * - Directories use FaFolder/FaFolderOpen based on expansion state
- * - Files use type-specific icons (sqlite3, images, txt, json, unknown)
- * - Icon colors provide visual differentiation (purple, yellow, gray)
- *
- * @param entry - OpfsFileEntry to get icon for
- * @param isExpanded - Whether directory is expanded (for folder icons)
- * @returns ReactNode representing the icon
- *
- * @example
- * ```ts
- * const icon = getFileIcon(entry, true); // <FaFolderOpen />
- * const icon2 = getFileIcon(fileEntry, false); // <FaDatabase />
- * ```
- */
-const getFileIcon = (entry: OpfsFileEntry, isExpanded: boolean): ReactNode => {
-  // 1. Handle directories - use folder icons based on expansion state
-  if (entry.type === "directory") {
-    return isExpanded ? (
-      <FaFolderOpen className="text-yellow-500" size={14} />
-    ) : (
-      <FaFolder className="text-gray-600" size={14} />
-    );
-  }
-
-  // 2. Get file extension
-  const ext = getFileExtension(entry.name);
-
-  // 3. Return icon based on file extension
-  switch (ext) {
-    case ".sqlite3":
-      return <FaDatabase className="text-emerald-600" size={14} />;
-
-    case ".png":
-    case ".jpg":
-    case ".jpeg":
-    case ".webp":
-    case ".gif":
-    case ".svg":
-    case ".ico":
-      return <FaRegFileImage className="text-purple-500" size={12} />;
-
-    case ".txt":
-      return <TiDocumentText className="text-gray-600" size={14} />;
-
-    case ".json":
-    case ".json5":
-      return <LuFileJson className="text-yellow-600" size={14} />;
-
-    default:
-      return <FaFile className="text-gray-500" size={12} />;
-  }
-};
-
-/**
- * FileTree component props
- */
-interface FileTreeProps {
+type TreeProps = {
   scope: OpfsScope;
-  onDownload: (_path: string, name: string) => Promise<void>;
-  onDelete?: (entry: OpfsFileEntry) => void;
-  onFileSelect?: (entry: OpfsFileEntry) => void; // NEW (TASK-318)
-  selectedFile?: OpfsFileEntry | null; // NEW (TASK-318)
-}
+  onDownload: (entry: OpfsFileEntry) => void;
+  onDelete: (entry: OpfsFileEntry) => void;
+  onPreview: (entry: OpfsFileEntry) => void;
+  downloading?: string;
+};
 
-/**
- * FileTreeItem props for internal use
- */
-interface FileTreeItemProps {
-  scope: OpfsScope;
-  entry: OpfsFileEntry;
-  level: number;
-  onDownload: (_path: string, name: string) => Promise<void>;
-  onDelete?: (entry: OpfsFileEntry) => void;
-  onFileSelect?: (entry: OpfsFileEntry) => void; // NEW (TASK-318)
-  selectedFile?: OpfsFileEntry | null; // NEW (TASK-318)
-  keyPrefix: string;
-  showLines: boolean;
-  isLast?: boolean;
-  fileCounts?: string; // NEW - TASK-322
-}
-
-/**
- * FileTreeItem - Internal component for tree items with lazy-loading (F-012 enhanced, TASK-313 delete button, TASK-318 selection)
- */
-const FileTreeItem = ({
-  scope,
+function FileRow({
   entry,
-  level,
-  onDownload,
-  onDelete,
-  onFileSelect,
-  selectedFile,
-  keyPrefix,
-  showLines,
-  isLast = false,
-}: FileTreeItemProps) => {
-  // TASK-327: Root directories (level 0) start expanded
-  const [isExpanded, setIsExpanded] = useState(level === 0);
-  const [isDownloading, setIsDownloading] = useState(false);
-  const [children, setChildren] = useState<OpfsFileEntry[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
-  const [hasLoaded, setHasLoaded] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const isDirectory = entry.type === "directory";
-  // 11. Calculate directory counts for display (TASK-322)
-  const directoryCounts = getDirectoryCounts(entry);
-
-  // 12. Selection state (TASK-318: Two-panel layout)
-  const isSelected = selectedFile?.path === entry.path;
-
-  const loadChildren = useCallback(async () => {
-    if (!isDirectory || hasLoaded || isLoading) {
-      return;
-    }
-
-    setIsLoading(true);
-    setError(null);
-
-    try {
-      const result = await databaseService.getOpfsFiles(scope, entry.path);
-      if (result.success && result.data) {
-        setChildren(result.data);
-        setHasLoaded(true);
-        setIsExpanded(true);
-      } else {
-        setError(result.error ?? "Failed to load directory contents");
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setIsLoading(false);
-    }
-  }, [scope, entry.path, hasLoaded, isLoading, isDirectory]);
-
-  // TASK-327: Auto-load root directories on mount
-  // 1. Load children when directory is expanded and not yet loaded
-  // 2. Dependency array prevents infinite loops
-  // 3. Only runs for directories (checked inside)
-  useEffect(() => {
-    if (isExpanded && !hasLoaded && isDirectory && !error) {
-      loadChildren();
-    }
-  }, [isExpanded, hasLoaded, isDirectory, error, loadChildren]);
-
-  const handleClick = useCallback(() => {
-    if (!isDirectory) {
-      return;
-    }
-
-    if (hasLoaded) {
-      setIsExpanded((prev) => !prev);
-    } else {
-      loadChildren();
-    }
-  }, [isDirectory, hasLoaded, loadChildren]);
-
-  // 13. Handle file selection (TASK-318: Two-panel layout)
-  const handleFileSelect = useCallback(() => {
-    if (entry.type === "file" && onFileSelect) {
-      onFileSelect(entry);
-    }
-  }, [entry, onFileSelect]);
-
-  const handleDownload = useCallback(async () => {
-    if (isDirectory || isDownloading) {
-      return;
-    }
-
-    setIsDownloading(true);
-    setError(null);
-
-    try {
-      await onDownload(entry.path, entry.name);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setIsDownloading(false);
-    }
-  }, [entry, isDirectory, isDownloading, onDownload]);
-
-  const handleDelete = useCallback(
-    (e: React.MouseEvent) => {
-      e.stopPropagation();
-      if (onDelete) {
-        onDelete(entry);
-      }
-    },
-    [entry, onDelete],
-  );
-
-  const paddingLeft = level * 16;
-
-  return (
-    <div>
-      {/* Parent Node with horizontal connector (F-012) */}
-      <div
-        className={`group flex items-center gap-2 py-2 px-3 cursor-pointer select-none relative border-l-4 transition-colors ${
-          isSelected
-            ? "bg-slate-200/70 text-slate-900 border-emerald-500"
-            : "border-transparent text-slate-700 hover:bg-slate-100"
-        }`}
-        style={{ paddingLeft: `${paddingLeft + 12}px` }}
-        onClick={isDirectory ? handleClick : handleFileSelect}
-      >
-        {/* Horizontal connector line (F-012) */}
-        {level > 0 && showLines && (
-          <div
-            className="absolute top-1/2 -translate-y-1/2 h-px bg-slate-200 pointer-events-none"
-            style={{
-              left: `${paddingLeft}px`,
-              width: "12px",
-            }}
-            aria-hidden="true"
-          />
-        )}
-        {/* Icon - TASK-326: Use getFileIcon helper for type-specific icons */}
-        {isDirectory && isLoading ? (
-          <div className="animate-spin h-3 w-3 border-2 border-yellow-600 border-t-transparent rounded-full" />
-        ) : (
-          getFileIcon(entry, isExpanded)
-        )}
-
-        {/* Name */}
-        <span className="flex-1 text-sm truncate" title={entry.name}>
-          {entry.name}
-          {entry.purpose && (
-            <small className="opfs-role">{entry.purpose}</small>
-          )}
-        </span>
-
-        {/* Directory counts (TASK-322) */}
-        {isDirectory && directoryCounts && (
-          <span className="text-xs text-slate-500 ml-2">{directoryCounts}</span>
-        )}
-
-        {/* Size (only for files) */}
-        {!isDirectory && (
-          <span className="text-xs text-slate-500">{entry.sizeFormatted}</span>
-        )}
-
-        {/* Action Buttons (files only, TASK-313, TASK-323: always visible) */}
-        {!isDirectory && (
-          <div className="flex items-center gap-1 opacity-100">
-            {/* Download Button */}
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                handleDownload();
-              }}
-              disabled={isDownloading}
-              className="p-1 text-blue-500 hover:text-blue-700 hover:bg-blue-50 rounded disabled:opacity-50 disabled:cursor-not-allowed"
-              title={`Download ${entry.name}`}
-              type="button"
-            >
-              {isDownloading ? (
-                <div className="animate-spin h-3 w-3 border-2 border-blue-600 border-t-transparent rounded-full" />
-              ) : (
-                <FaDownload size={12} />
-              )}
-            </button>
-
-            {/* Delete Button (TASK-313) */}
-            {onDelete && !isDatabaseFile(entry.path) && (
-              <button
-                onClick={handleDelete}
-                className="p-1 text-red-500 hover:text-red-700 hover:bg-red-50 rounded"
-                aria-label={`Delete ${entry.name}`}
-                title={`Delete ${entry.name}`}
-                type="button"
-              >
-                <IoMdTrash size={14} />
-              </button>
-            )}
-          </div>
-        )}
-
-        {/* Chevron for directories */}
-        {isDirectory && (
-          <svg
-            className={`w-4 h-4 text-gray-400 transition-transform ${isExpanded ? "rotate-90" : ""}`}
-            fill="currentColor"
-            viewBox="0 0 20 20"
-          >
-            <path
-              fillRule="evenodd"
-              d="M7.293 14.707a1 1 0 010-1.414L10.586 10 7.293 6.707a1 1 0 011.414-1.414l4 4a1 1 0 010 1.414l-4 4a1 1 0 01-1.414 0z"
-              clipRule="evenodd"
-            />
-          </svg>
-        )}
-      </div>
-
-      {/* Error Message */}
-      {error && (
-        <div
-          className="px-2 text-xs text-red-600"
-          style={{ paddingLeft: `${paddingLeft + 32}px` }}
-        >
-          {error}
-        </div>
-      )}
-
-      {/* Children (when expanded) - F-012 enhanced with TreeLines, TASK-313 pass onDelete, TASK-318 pass selection props */}
-      {isExpanded && hasLoaded && children.length > 0 && (
-        <TreeLines depth={level + 1} isLast={isLast} isCollapsed={!showLines}>
-          {children.map((child, index) => (
-            <FileTreeItem
-              scope={scope}
-              key={`${keyPrefix}/${child.name}`}
-              entry={child}
-              level={level + 1}
-              onDownload={onDownload}
-              onDelete={onDelete}
-              onFileSelect={onFileSelect}
-              selectedFile={selectedFile}
-              keyPrefix={`${keyPrefix}/${child.name}`}
-              showLines={showLines}
-              isLast={index === children.length - 1}
-            />
-          ))}
-        </TreeLines>
-      )}
-
-      {/* Empty State */}
-      {isExpanded && hasLoaded && children.length === 0 && (
-        <div
-          className="text-xs text-gray-400 italic"
-          style={{ paddingLeft: `${paddingLeft + 32}px` }}
-        >
-          (empty directory)
-        </div>
-      )}
-    </div>
-  );
-};
-
-/**
- * FileTree component (F-012 enhanced with responsive tree lines, TASK-313 delete functionality, TASK-318 selection)
- *
- * @remarks
- * - Displays OPFS file tree with lazy-loaded directories
- * - Root level files are shown initially
- * - Directories are loaded on-demand when expanded
- * - Supports file download via callback
- * - VSCode-style tree lines with responsive hiding (F-012)
- * - Delete button for files (TASK-313)
- * - File selection with visual highlight (TASK-318)
- *
- * @param props.onDownload - Callback for downloading files
- * @param props.onDelete - Callback for delete button click (TASK-313)
- * @param props.onFileSelect - Callback for file selection (TASK-318)
- * @param props.selectedFile - Currently selected file (TASK-318)
- *
- * @returns JSX.Element - File tree display
- */
-export const FileTree = ({
   scope,
+  onPreview,
   onDownload,
   onDelete,
-  onFileSelect,
-  selectedFile,
-}: FileTreeProps) => {
-  // F-012: Track container width for responsive tree lines
-  const containerRef = useRef<HTMLDivElement>(null);
-  const [showLines, setShowLines] = useState(true);
-
-  // F-012: ResizeObserver to detect sidebar collapse
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!container) {
-      return undefined;
-    }
-
-    const observer = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        // Hide lines when width < 200px (collapsed sidebar)
-        setShowLines(entry.contentRect.width >= 200);
-      }
-    });
-
-    observer.observe(container);
-    return function cleanup() {
-      observer.disconnect();
-    };
-  }, []);
-
-  // Read the exact directory SQLite opened in the selected frame.
-  const {
-    data: entries,
-    isLoading,
-    error,
-    reload,
-  } = useInspectedWindowRequest<OpfsFileEntry[]>(
-    () => databaseService.getOpfsFiles(scope),
-    [scope.directory],
-    [],
-  );
-
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center py-8 text-slate-500 text-sm">
-        <div className="animate-spin h-4 w-4 border-2 border-slate-500 border-t-transparent rounded-full mr-2" />
-        Loading OPFS files...
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="flex items-center justify-center py-8 text-rose-600 text-sm">
-        <span>{error}</span>
-        <button
-          onClick={reload}
-          className="ml-2 text-blue-600 hover:text-blue-700"
-          type="button"
-        >
-          Retry
-        </button>
-      </div>
-    );
-  }
-
-  if (!entries || entries.length === 0) {
-    return (
-      <div className="flex items-center justify-center py-8 text-slate-500 text-sm">
-        No OPFS files found
-      </div>
-    );
-  }
-
+  downloading,
+}: TreeProps & { entry: OpfsFileEntry }) {
+  const role = fileRole(entry, scope);
+  const label = "Preview " + entry.name;
+  const sqlite = isSQLite(entry.name);
   return (
-    // F-012: Add containerRef for responsive tree lines
-    <div ref={containerRef} className="flex flex-col">
-      {entries.map((entry, index) => (
-        <FileTreeItem
-          scope={scope}
-          key={entry.name}
-          entry={entry}
-          level={0}
-          onDownload={onDownload}
-          onDelete={onDelete}
-          onFileSelect={onFileSelect}
-          selectedFile={selectedFile}
-          keyPrefix={entry.name}
-          showLines={showLines}
-          isLast={index === entries.length - 1}
-        />
-      ))}
+    <div className="opfs-row opfs-file" data-role={role}>
+      <button
+        className="opfs-name"
+        title={entry.path}
+        onClick={() => onPreview(entry)}
+      >
+        {sqlite && role !== "System" ? <FiDatabase /> : <FiFileText />}
+        <span>{entry.name}</span>
+      </button>
+      <span>{role && <span className="opfs-role">{role}</span>}</span>
+      <span className="opfs-size">{entry.sizeFormatted}</span>
+      <div className="opfs-actions">
+        <button
+          title={label}
+          aria-label={label}
+          onClick={() => onPreview(entry)}
+        >
+          <FiEye />
+        </button>
+        <button
+          title={"Download " + entry.name}
+          aria-label={"Download " + entry.name}
+          disabled={!!downloading}
+          onClick={() => onDownload(entry)}
+        >
+          <FiDownload />
+        </button>
+        {canDelete(entry) && (
+          <button
+            title={"Delete " + entry.name}
+            aria-label={"Delete " + entry.name}
+            onClick={() => onDelete(entry)}
+          >
+            <FiTrash2 />
+          </button>
+        )}
+      </div>
     </div>
   );
-};
+}
+
+function Folder(props: TreeProps & { directory?: OpfsFileEntry }) {
+  const branchId = useId();
+  const { scope, directory } = props;
+  const path = directory?.path ?? scope.directory;
+  const [expanded, setExpanded] = useState(
+    !directory
+      || (scope.directory + "/" + scope.activeFile).startsWith(path + "/"),
+  );
+  const { data, error, isLoading, reload } = useInspectedWindowRequest(
+    () => getOpfsFiles(scope, path),
+    [scope.target.instanceId, path],
+    [] as OpfsFileEntry[],
+    { enabled: expanded },
+  );
+  const count =
+    expanded && !isLoading && !error
+      ? data.reduce(
+          (sum, entry) =>
+            sum + (entry.type === "file" ? 1 : (entry.itemCount?.files ?? 0)),
+          0,
+        )
+      : directory?.itemCount?.files;
+  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      event.preventDefault();
+      setExpanded(event.key === "ArrowRight");
+    }
+  };
+  return (
+    <div className="opfs-folder">
+      <button
+        className="opfs-row opfs-name"
+        aria-expanded={expanded}
+        aria-controls={expanded ? branchId : undefined}
+        title={path}
+        onKeyDown={onKeyDown}
+        onClick={() => setExpanded(!expanded)}
+      >
+        {expanded ? <FiChevronDown /> : <FiChevronRight />}
+        <FiFolder />
+        <span>{directory?.name ?? scope.directory}</span>
+        {count !== undefined && <small>{fileCount(count)}</small>}
+      </button>
+      {expanded && (
+        <div className="opfs-branch" id={branchId}>
+          {error ? (
+            <div role="alert" className="opfs-row">
+              {error} <button onClick={reload}>Retry</button>
+            </div>
+          ) : isLoading ? (
+            <div role="status" className="opfs-row">
+              Reading files…
+            </div>
+          ) : !data.length ? (
+            <div className="opfs-row">Empty folder</div>
+          ) : (
+            sortedFiles(data, scope).map((entry) =>
+              entry.type === "directory" ? (
+                <Folder {...props} key={entry.path} directory={entry} />
+              ) : (
+                <FileRow {...props} key={entry.path} entry={entry} />
+              ),
+            )
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export const FileTree = (props: TreeProps) => (
+  <div className="opfs-tree">
+    <div className="opfs-row opfs-columns" aria-hidden="true">
+      <span>Name</span>
+      <span>Role</span>
+      <span className="opfs-size">Size</span>
+      <span>Actions</span>
+    </div>
+    <Folder {...props} />
+  </div>
+);

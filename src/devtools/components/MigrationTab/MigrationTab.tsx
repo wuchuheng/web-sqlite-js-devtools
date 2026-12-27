@@ -1,48 +1,20 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { FiGitBranch, FiRefreshCw, FiTool } from "react-icons/fi";
 import { useDatabases } from "@/devtools/contexts/DatabaseRefreshContext";
 import { useDatabaseRevision } from "@/devtools/hooks/useDatabaseRevision";
 import { useInspectedWindowRequest } from "@/devtools/hooks/useInspectedWindowRequest";
 import {
-  devRelease,
-  devRollback,
   getReleases,
-  type ReleaseInfo,
+  getStorage,
+  type OpfsScope,
 } from "@/devtools/services/databaseService";
-import { databaseLabel } from "@/devtools/utils/databaseNames";
+import { DatabasePreview } from "../OPFSBrowser/DatabasePreview";
+import { DevelopmentTools } from "./DevelopmentTools";
 import { UpgradeNotice } from "./UpgradeNotice";
-import { planRollback, validateVersion } from "./versions";
+import { VersionDetails } from "./VersionDetails";
+import { versionFile, versionLabel } from "./versions";
+import "./migrations.css";
 import "./release-tools.css";
-
-const History = ({ entries }: { entries: ReleaseInfo[] }) => (
-  <section className="release-history">
-    <h3>Version history</h3>
-    {entries
-      .slice()
-      .reverse()
-      .map((entry, index) => (
-        <details key={entry.version}>
-          <summary>
-            {entry.version} · {entry.mode}{" "}
-            {index === 0 && <strong>Active</strong>}
-          </summary>
-          {entry.migrationSQL ? (
-            <>
-              <h4>Migration SQL</h4>
-              <pre>{entry.migrationSQL}</pre>
-            </>
-          ) : (
-            <p>No migration SQL recorded.</p>
-          )}
-          {entry.seedSQL && (
-            <>
-              <h4>Seed SQL</h4>
-              <pre>{entry.seedSQL}</pre>
-            </>
-          )}
-        </details>
-      ))}
-  </section>
-);
 
 export const MigrationTab = () => {
   const { target } = useDatabases();
@@ -53,19 +25,28 @@ export const MigrationTab = () => {
     [],
     { enabled: !!target },
   );
-  const [version, setVersion] = useState("");
-  const [migration, setMigration] = useState("");
-  const [seed, setSeed] = useState("");
-  const [destination, setDestination] = useState("");
-  const [review, setReview] = useState<{
-    action: "create" | "rollback";
-    from: string;
-  }>();
-  const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState<{
-    error: boolean;
-    message: string;
-  }>();
+  const storage = useInspectedWindowRequest(
+    () => getStorage(target),
+    [target?.instanceId, revision],
+    null,
+    { enabled: !!target },
+  );
+  const [inspected, setInspected] = useState<string>();
+  const [preview, setPreview] = useState<{ scope: OpfsScope; path: string }>();
+  const [showTools, setShowTools] = useState(false);
+  const [notice, setNotice] = useState("");
+
+  const entries = history.data;
+  const current = entries.at(-1);
+  const selected =
+    entries.find((entry) => entry.version === inspected) ?? current;
+  const selectedButton = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    selectedButton.current?.scrollIntoView({
+      block: "nearest",
+      inline: "nearest",
+    });
+  }, [selected?.version]);
 
   if (!target) {
     return null;
@@ -77,239 +58,134 @@ export const MigrationTab = () => {
       </section>
     );
   }
-  const current = history.data.at(-1);
-  const { targets, removed } = planRollback(history.data, destination);
-  const validation =
-    current && version ? validateVersion(version, current.version) : undefined;
-  const canCreate = !!version && !validation && !!migration.trim();
-  const canRollback = removed.length > 0;
-  const pending =
-    review?.from === current?.version ? review?.action : undefined;
-  const ready = !busy && !history.error && !history.isLoading;
-  const label = databaseLabel(target);
 
-  const confirm = async () => {
-    if (
-      !current
-      || !ready
-      || !pending
-      || !(pending === "create" ? canCreate : canRollback)
-    ) {
-      return;
-    }
-    setBusy(true);
-    setFeedback(undefined);
-    try {
-      const response =
-        pending === "create"
-          ? await devRelease(
-              target,
-              version,
-              migration,
-              seed.trim() ? seed : undefined,
-              current.version,
-            )
-          : await devRollback(target, destination, current.version);
-      if (response.stale) {
-        return;
-      }
-      if (!response.success) {
-        setFeedback({
-          error: true,
-          message: response.error || "Version change failed.",
-        });
-        return;
-      }
-      setFeedback({
-        error: false,
-        message:
-          pending === "create"
-            ? "Created development version " + version + "."
-            : "Rolled back to " + destination + ".",
-      });
-      setDestination("");
-      if (pending === "create") {
-        setVersion("");
-        setMigration("");
-        setSeed("");
-      }
-    } finally {
-      setReview(undefined);
-      await history.reload();
-      setBusy(false);
-    }
+  const hasBase =
+    entries.length > 0 && versionLabel(entries[0], 0) === "Default";
+  const total = hasBase ? entries.length - 1 : entries.length;
+  const ready = !history.isLoading && !history.error;
+  const scope = storage.data && { ...storage.data, target };
+  const file =
+    selected && scope ? versionFile(selected, scope.metadataFile) : undefined;
+  const reload = () => {
+    void history.reload();
+    void storage.reload();
   };
 
   return (
-    <section className="release-tools">
-      <div className="release-heading">
-        <h2>{label}</h2>
-        {current && !history.error && (
+    <section className="migrations" aria-label="Migrations">
+      <div className="migration-heading">
+        <FiGitBranch />
+        <h2>Migration history</h2>
+        {current && (
           <span>
-            Active · {current.version} · {current.mode}
+            {total} {total === 1 ? "migration" : "migrations"}
           </span>
         )}
         <button
-          disabled={busy || history.isLoading}
+          type="button"
+          className="db-icon"
+          title="Refresh history"
+          aria-label="Refresh history"
+          onClick={reload}
+          disabled={history.isLoading || storage.isLoading}
+        >
+          <FiRefreshCw />
+        </button>
+        <button
+          type="button"
+          className="db-icon"
+          title="Development tools"
+          aria-label="Development tools"
+          aria-haspopup="dialog"
+          disabled={!current || !ready}
           onClick={() => {
-            setReview(undefined);
-            void history.reload();
+            setNotice("");
+            setShowTools(true);
           }}
         >
-          Refresh
+          <FiTool />
         </button>
       </div>
       {history.error ? (
-        <p role="alert">{history.error}</p>
-      ) : !current ? (
-        <p role="status">
+        <p className="migration-message" role="alert">
+          {history.error}
+        </p>
+      ) : !current || !selected ? (
+        <p className="migration-message" role="status">
           {history.isLoading
             ? "Reading versions…"
             : "No release history available."}
         </p>
       ) : (
         <>
-          {feedback && (
-            <p role={feedback.error ? "alert" : "status"}>{feedback.message}</p>
+          {notice && (
+            <p className="migration-message" role="status">
+              {notice}
+            </p>
           )}
-          <div className="release-layout">
-            <div className="release-editor">
-              {current.mode === "dev" && (
-                <section className="release-editor">
-                  <h3>Roll back</h3>
-                  <div className="release-actions">
-                    <select
-                      value={canRollback ? destination : ""}
-                      aria-label="Rollback target"
-                      disabled={busy || !!pending}
-                      onChange={(event) => {
-                        setDestination(event.target.value);
-                        setFeedback(undefined);
-                      }}
-                    >
-                      <option value="">Select a version…</option>
-                      {targets.map((entry) => (
-                        <option key={entry.version} value={entry.version}>
-                          {entry.version} · {entry.mode}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      disabled={!canRollback || !ready || !!pending}
-                      onClick={() => {
-                        setFeedback(undefined);
-                        setReview({
-                          action: "rollback",
-                          from: current.version,
-                        });
-                      }}
-                    >
-                      Review rollback
-                    </button>
-                  </div>
-                  {pending === "rollback" && canRollback && (
-                    <div className="release-confirm">
-                      <p>
-                        Switch {label} to {destination}? This permanently
-                        deletes all data in {removed.join(", ")}.
-                      </p>
-                      <div className="release-actions">
-                        <button
-                          className="release-danger"
-                          disabled={!ready}
-                          onClick={confirm}
-                        >
-                          {busy ? "Rolling back…" : "Confirm rollback"}
-                        </button>
-                        <button
-                          disabled={busy}
-                          onClick={() => setReview(undefined)}
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </section>
-              )}
-              <h3>New development version</h3>
-              <p>
-                Apply SQL to a copy and switch the app to it. Roll back to the
-                last release before shipping a new version.
-              </p>
-              <fieldset
-                disabled={busy || !!pending}
-                onChange={() => setFeedback(undefined)}
-              >
-                <label>
-                  Version
-                  <input
-                    value={version}
-                    placeholder="x.y.z"
-                    onChange={(event) => setVersion(event.target.value)}
-                  />
-                </label>
-                {validation && <p role="alert">{validation}</p>}
-                <label>
-                  Migration SQL
-                  <textarea
-                    spellCheck={false}
-                    value={migration}
-                    rows={5}
-                    onChange={(event) => setMigration(event.target.value)}
-                  />
-                </label>
-                <label>
-                  Seed SQL (optional)
-                  <textarea
-                    spellCheck={false}
-                    value={seed}
-                    rows={3}
-                    onChange={(event) => setSeed(event.target.value)}
-                  />
-                </label>
-              </fieldset>
-              {pending === "create" ? (
-                <div className="release-confirm">
-                  <p>
-                    Create {version} from {current.version}? The app will read
-                    and write the new copy of {label}, including after
-                    reopening.
-                  </p>
-                  <div className="release-actions">
-                    <button
-                      className="release-primary"
-                      disabled={!ready}
-                      onClick={confirm}
-                    >
-                      {busy ? "Creating…" : "Create and switch"}
-                    </button>
-                    <button
-                      disabled={busy}
-                      onClick={() => setReview(undefined)}
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="release-actions">
+          <div className="migration-history">
+            <div
+              className="migration-timeline"
+              role="group"
+              aria-label="Database versions"
+            >
+              {entries
+                .slice()
+                .reverse()
+                .map((entry, position) => (
                   <button
-                    className="release-primary"
-                    disabled={!ready || !canCreate || !!pending}
+                    type="button"
+                    key={entry.version}
+                    ref={selected === entry ? selectedButton : undefined}
+                    aria-current={selected === entry}
                     onClick={() => {
-                      setFeedback(undefined);
-                      setReview({ action: "create", from: current.version });
+                      setInspected(
+                        entry === current ? undefined : entry.version,
+                      );
+                      setNotice("");
                     }}
                   >
-                    Review changes
+                    <i aria-hidden="true" />
+                    <code>{entry.version}</code>
+                    {entry === current && <span>Current</span>}
+                    <small>
+                      {versionLabel(entry, entries.length - position - 1)}
+                    </small>
                   </button>
-                </div>
-              )}
+                ))}
             </div>
-            <History entries={history.data} />
+            <VersionDetails
+              entries={entries}
+              selected={selected}
+              file={file}
+              storageError={storage.error}
+              preview={
+                scope && file && ready && !storage.error && !storage.isLoading
+                  ? () =>
+                      setPreview({ scope, path: scope.directory + "/" + file })
+                  : undefined
+              }
+            />
           </div>
+          {showTools && (
+            <DevelopmentTools
+              target={target}
+              entries={entries}
+              current={current}
+              ready={ready}
+              onClose={() => setShowTools(false)}
+              onApplied={(message) => {
+                setInspected(undefined);
+                setShowTools(false);
+                setNotice(message);
+              }}
+              reload={reload}
+            />
+          )}
         </>
+      )}
+      {preview && (
+        <DatabasePreview {...preview} onClose={() => setPreview(undefined)} />
       )}
     </section>
   );
