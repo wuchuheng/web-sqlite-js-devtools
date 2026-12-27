@@ -11,14 +11,9 @@ export interface WebSqliteNamespace {
   onDatabaseChange(callback: (event: DatabaseChangeEvent) => void): () => void;
 }
 
-declare global {
-  interface Window {
-    readonly sqlite?: Readonly<Record<string, DBInterface>>;
-    readonly __web_sqlite?: WebSqliteNamespace;
-  }
-  interface WindowEventMap {
-    "web-sqlite:ready": Event;
-    "web-sqlite:opened": CustomEvent<{ dbName: string }>;
-    "web-sqlite:closed": CustomEvent<{ dbName: string }>;
-  }
+// The inspected page may load a different library version or none at all.
+// Keep this shape separate from the bundled offscreen library's Window types.
+export interface InspectedGlobals {
+  readonly sqlite?: Readonly<Record<string, DBInterface>>;
+  readonly __web_sqlite?: WebSqliteNamespace;
 }

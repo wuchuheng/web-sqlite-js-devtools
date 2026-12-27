@@ -7,7 +7,9 @@ import {
   FiGitBranch,
   FiPackage,
   FiInfo,
+  FiFolder,
 } from "react-icons/fi";
+import { OpenedDBList } from "../OpenedDBList";
 import { useDatabases } from "../../contexts/DatabaseRefreshContext";
 import { databaseLabel } from "../../utils/databaseNames";
 import { useExplorer } from "../TablesTab/ExplorerContext";
@@ -20,6 +22,7 @@ const tabs = [
   ["migration", "Migration", FiGitBranch],
   ["seed", "Seed", FiPackage],
   ["about", "About", FiInfo],
+  ["opfs", "OPFS", FiFolder],
 ] as const;
 
 export const DatabaseTabHeader = ({ targetId }: { targetId: string }) => {
@@ -70,9 +73,11 @@ export const DatabaseTabs = () => {
     <section className="db-session">
       {target && targetId && <DatabaseTabHeader targetId={targetId} />}
       {!target && (
-        <div role="status" className="db-alert">
+        <div role={error ? "alert" : "status"} className="db-alert">
           {error || unavailable || "Connecting to the inspected page…"}
-          {state && <Link to="/openedDB">Open databases</Link>}
+          {state && (editing || !state.databases.length) && (
+            <Link to="/openedDB">Open databases</Link>
+          )}
           {(error || state?.status === "detached") && (
             <button type="button" onClick={retry}>
               Retry
@@ -81,7 +86,11 @@ export const DatabaseTabs = () => {
         </div>
       )}
       <div className="db-viewport">
-        {(target || editing) && <Outlet key={targetId} />}
+        {target || editing ? (
+          <Outlet key={targetId} />
+        ) : state?.databases.length ? (
+          <OpenedDBList />
+        ) : null}
       </div>
     </section>
   );

@@ -28,7 +28,21 @@ export function selectionFor(state: TabState | undefined, id?: string) {
     };
   }
   if (!doc || doc.status === "absent") {
-    return { unavailable: "Document unavailable. Waiting for a connection." };
+    if (state.databases.length) {
+      return {
+        unavailable:
+          "The page or frame changed. Select a database to continue.",
+      };
+    }
+    if (state.status === "ready") {
+      return { unavailable: "Web SQLite is ready. No databases are open." };
+    }
+    return {
+      unavailable:
+        state.status === "detached"
+          ? "Reconnecting to the inspected page…"
+          : "Waiting for Web SQLite on the current page…",
+    };
   }
   return {
     unavailable:

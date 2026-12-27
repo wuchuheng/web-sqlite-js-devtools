@@ -1,7 +1,7 @@
 {
   "name": "web-sqlite-devtools",
   "displayName": "Web Sqlite DevTools",
-  "version": "2.0.0-beta.0",
+  "version": "2.0.0-beta.1",
   "author": "",
   "description": "Chrome DevTools extension for debugging web-sqlite-js databases",
   "type": "module",
@@ -50,7 +50,7 @@
     "react-router-dom": "^6.30.3",
     "react-syntax-highlighter": "^16.1.0",
     "tailwindcss": "^4.1.8",
-    "web-sqlite-js": "^1.0.11"
+    "web-sqlite-js": "2.4.0-beta.1"
   },
   "devDependencies": {
     "@crxjs/vite-plugin": "^2.0.0-beta.26",

@@ -303,6 +303,7 @@ export const useKeyboardShortcuts = (): UseKeyboardShortcutsResult => {
       ["migration", "Migration"],
       ["seed", "Seed"],
       ["about", "About"],
+      ["opfs", "OPFS"],
     ].map(([path, label], index) => ({
       id: "nav-" + path,
       label: "Ctrl+" + (index + 1),

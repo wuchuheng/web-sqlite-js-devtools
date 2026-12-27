@@ -30,6 +30,17 @@
   padding: 6px 14px;
   border-bottom: 1px solid var(--line);
 }
+.opfs-heading code {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: 12px var(--mono);
+}
+.opfs-role {
+  display: block;
+  color: var(--brand);
+  font-size: 11px;
+}
 .opfs-tree {
   background: var(--paper);
   border-color: var(--line);

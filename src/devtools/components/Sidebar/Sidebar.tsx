@@ -1,12 +1,6 @@
-import { useState } from "react";
-import { Link, NavLink, useNavigate } from "react-router-dom";
-import {
-  FiDatabase,
-  FiFolder,
-  FiRefreshCw,
-  FiSidebar,
-  FiCommand,
-} from "react-icons/fi";
+import { useState, type CSSProperties } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { FiDatabase, FiRefreshCw, FiSidebar, FiCommand } from "react-icons/fi";
 import { useDatabases } from "../../contexts/DatabaseRefreshContext";
 import { databaseId, databaseLabel } from "../../utils/databaseNames";
 import { useExplorer } from "../TablesTab/ExplorerContext";
@@ -42,6 +36,7 @@ export const Sidebar = ({ isCollapsed, onToggle, onHelp }: SidebarProps) => {
       className="db-icon db-toggle"
       title="Toggle sidebar (Ctrl+B)"
       aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+      aria-expanded={!isCollapsed}
       onClick={onToggle}
     >
       <FiSidebar />
@@ -49,7 +44,10 @@ export const Sidebar = ({ isCollapsed, onToggle, onHelp }: SidebarProps) => {
   );
   return (
     <>
-      <aside className="db-sidebar" style={{ width }}>
+      <aside
+        className="db-sidebar"
+        style={{ "--sidebar-width": width + "px" } as CSSProperties}
+      >
         <div className="db-title">
           <Link to="/openedDB">
             <img width="21" height="21" alt="" src="/img/logo.svg" /> Web SQLite
@@ -75,10 +73,9 @@ export const Sidebar = ({ isCollapsed, onToggle, onHelp }: SidebarProps) => {
         </div>
         <DatabaseList />
         <footer className="db-tools">
-          <NavLink to="/opfs" title="Origin private file system">
-            <FiFolder /> OPFS
-          </NavLink>
-          {help}
+          <button type="button" onClick={onHelp}>
+            <FiCommand /> Shortcuts <kbd>Ctrl + /</kbd>
+          </button>
         </footer>
         <ResizeHandle
           position="right"
@@ -141,9 +138,6 @@ export const Sidebar = ({ isCollapsed, onToggle, onHelp }: SidebarProps) => {
             ))}
           </select>
         )}
-        <NavLink className="db-icon" aria-label="OPFS" title="OPFS" to="/opfs">
-          <FiFolder />
-        </NavLink>
         {help}
       </nav>
     </>

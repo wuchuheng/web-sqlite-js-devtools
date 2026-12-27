@@ -3,7 +3,10 @@ import { test } from "node:test";
 import { planRollback, validateVersion } from "./versions";
 
 test("development versions use ascending numeric release components", () => {
-  equal(validateVersion("0.0.0", "default"), undefined);
+  for (const initial of ["default", "0.0.0"]) {
+    ok(validateVersion("0.0.0", initial)?.includes("reserved"));
+    equal(validateVersion("0.0.1", initial), undefined);
+  }
   equal(validateVersion("1.10.0", "1.9.9"), undefined);
   for (const invalid of ["1.0", "1.0.00", "1.1.0-dev", "1.0.9", "1.0.8"]) {
     ok(validateVersion(invalid, "1.0.9"));
@@ -34,4 +37,9 @@ test("rollback requires a target and keeps every formal release", () => {
   deepStrictEqual(planRollback([base, first], "default").removed, [
     first.version,
   ]);
+  const initial = { ...base, version: "0.0.0" };
+  deepStrictEqual(planRollback([initial, first], "0.0.0"), {
+    targets: [initial],
+    removed: [first.version],
+  });
 });

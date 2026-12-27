@@ -1,4 +1,5 @@
 import { deepStrictEqual, equal, ok } from "node:assert/strict";
+import { resolveObjectURL } from "node:buffer";
 import { test } from "node:test";
 import type {
   DatabaseTarget,
@@ -9,7 +10,16 @@ import { monitorAndNotifyBackground } from "../../shared/web-sqlite/monitor";
 import {
   execSQL,
   executeSQL,
+  getDatabaseInfo,
   getDbVersion,
+  getStorage,
+  getOpfsFiles,
+  deleteOpfsDirectory,
+  deleteOpfsFile,
+  downloadOpfsFile,
+  getFileContent,
+  getReleases,
+  getTableList,
   previewSeed,
   queryTableData,
 } from "./databaseService";
@@ -28,8 +38,15 @@ test("only the selected document and live instance receive commands, replies and
   let replyDocument = frame.documentId;
   let calls = 0;
   let runs = 0;
+  let mainFile = "/foo.sqlite3.sqlite3/default.sqlite3";
   const db = {
     query: async (sql: string) => {
+      if (sql.includes("pragma_database_list")) {
+        return [{ file: mainFile }];
+      }
+      if (sql === "PRAGMA table_list") {
+        return [{ name: "users", type: "table" }];
+      }
       if (sql === "INSERT RETURNING") {
         runs++;
         return [
@@ -102,6 +119,192 @@ test("only the selected document and live instance receive commands, replies and
   ok((await execSQL(other, "wrong frame")).stale);
   equal(calls, 0);
 
+  await t.test(
+    "OPFS uses the active file and never falls back to the root or a sibling",
+    async () => {
+      const storage = (await getStorage(target)).data;
+      ok(storage);
+      deepStrictEqual(storage, {
+        directory: "foo.sqlite3.sqlite3",
+        activeFile: "default.sqlite3",
+        metadataFile: "release.sqlite3",
+      });
+      const scope = { ...storage, target };
+      const path = storage.directory + "/";
+      for (const response of [
+        await getOpfsFiles(scope, ""),
+        await getOpfsFiles(scope, path + ".."),
+        await getFileContent(scope, storage.directory + "-copy/secret.txt"),
+        await downloadOpfsFile(scope, "private.txt"),
+        await deleteOpfsFile(scope, path + "default.sqlite3"),
+        await deleteOpfsFile(scope, path + "release.sqlite3"),
+        await deleteOpfsFile(scope, path + "1.0.0.dev.sqlite3-wal"),
+        await getOpfsFiles({ ...scope, target: other }),
+      ]) {
+        equal(response.success, false);
+        ok(response.error?.includes("selected database"));
+      }
+      mainFile = "foo.sqlite3.sqlite3/1.0.0.dev.sqlite3";
+      equal((await getStorage(target)).data?.activeFile, "1.0.0.dev.sqlite3");
+      for (mainFile of [
+        "other.sqlite3/default.sqlite3",
+        "default.sqlite3",
+        "other/versions/0.0.0.sqlite3",
+        "foo.sqlite3/wrong/0.0.0.sqlite3",
+        "foo.sqlite3/versions/../0.0.0.sqlite3",
+        "foo.sqlite3/versions/metadata.sqlite3",
+        "foo.sqlite3/metadata.sqlite3",
+        "/versions/0.0.0.sqlite3",
+      ]) {
+        equal((await getStorage(target)).success, false, mainFile);
+      }
+    },
+  );
+
+  await t.test(
+    "flat and nested OPFS layouts label and download the selected file",
+    async (t) => {
+      // Keep the fake origin in memory, with both layouts for the same short name.
+      const directory = (
+        name: string,
+        files: string[],
+        children: { name: string }[] = [],
+      ) => {
+        const handles = files.map((filename) => ({
+          name: filename,
+          kind: "file",
+          getFile: async () => new File([`${name}/${filename}`], filename),
+        }));
+        return {
+          name,
+          kind: "directory",
+          values: () => [...handles, ...children].values(),
+          getDirectoryHandle: async (key: string) =>
+            children.find((entry) => entry.name === key),
+          getFileHandle: async (key: string) =>
+            handles.find((entry) => entry.name === key),
+        };
+      };
+      const versions = directory("versions", [
+        "0.0.0.sqlite3",
+        "1.0.0.dev.sqlite3",
+        "1.1.0.dev.sqlite3",
+        "1.0.0.sqlite3",
+      ]);
+      const root = directory(
+        "",
+        [],
+        [
+          directory(
+            name,
+            ["metadata.sqlite3", "1.1.0.dev.sqlite3"],
+            [versions],
+          ),
+          directory(name + ".sqlite3", ["release.sqlite3", "default.sqlite3"]),
+        ],
+      );
+      const downloaded: { href: string; download: string }[] = [];
+      const createElement = () => ({
+        href: "",
+        download: "",
+        click() {
+          downloaded.push(this);
+        },
+      });
+      Object.assign(navigator, { storage: { getDirectory: async () => root } });
+      Object.assign(globalThis, { document: { createElement } });
+      t.after(() => {
+        Reflect.deleteProperty(navigator, "storage");
+        Reflect.deleteProperty(globalThis, "document");
+      });
+
+      mainFile = `/${name}.sqlite3/default.sqlite3`;
+      const flat = (await getStorage(target)).data;
+      ok(flat);
+      const legacyScope = { ...flat, target };
+      deepStrictEqual(
+        (await getOpfsFiles(legacyScope)).data?.map((entry) => [
+          entry.name,
+          entry.purpose,
+        ]),
+        [
+          ["default.sqlite3", "Current data"],
+          ["release.sqlite3", "Version history"],
+        ],
+      );
+      ok(
+        (
+          await downloadOpfsFile(
+            legacyScope,
+            `${flat.directory}/${flat.activeFile}`,
+          )
+        ).success,
+      );
+      equal(
+        await resolveObjectURL(downloaded[0].href)?.text(),
+        mainFile.slice(1),
+      );
+
+      for (const filename of [
+        "0.0.0.sqlite3",
+        "1.0.0.sqlite3",
+        "1.1.0.dev.sqlite3",
+      ]) {
+        mainFile = `/${name}/versions/${filename}`;
+        deepStrictEqual((await getStorage(target)).data, {
+          directory: name,
+          activeFile: `versions/${filename}`,
+          metadataFile: "metadata.sqlite3",
+        });
+      }
+      const nested = (await getStorage(target)).data;
+      ok(nested);
+      const scope = { ...nested, target };
+      const path = `${name}/versions`;
+      deepStrictEqual(
+        (await getOpfsFiles(scope)).data?.map((entry) => [
+          entry.name,
+          entry.purpose,
+        ]),
+        [
+          ["versions", undefined],
+          ["metadata.sqlite3", "Version history"],
+          ["1.1.0.dev.sqlite3", undefined],
+        ],
+      );
+      const rows = (await getOpfsFiles(scope, path)).data;
+      ok(rows);
+      equal(rows[0].path, mainFile.slice(1));
+      equal(rows[0].purpose, "Current data");
+      equal(
+        rows.find((entry) => entry.name === "1.0.0.dev.sqlite3")?.purpose,
+        "Development copy",
+      );
+      equal(
+        rows.find((entry) => entry.name === "0.0.0.sqlite3")?.purpose,
+        "Data file",
+      );
+      equal((await getFileContent(scope, rows[0].path)).data?.type, "binary");
+      ok((await downloadOpfsFile(scope, rows[0].path)).success);
+      equal(downloaded[1].download, "1.1.0.dev.sqlite3");
+      equal(
+        await resolveObjectURL(downloaded[1].href)?.text(),
+        nested.activeFile,
+      );
+      for (const response of [
+        await downloadOpfsFile(scope, `${name}.sqlite3/default.sqlite3`),
+        await downloadOpfsFile(scope, `${path}/../metadata.sqlite3`),
+        await deleteOpfsDirectory(scope, path),
+        await deleteOpfsFile(scope, `${name}/metadata.sqlite3`),
+        await deleteOpfsFile(scope, rows[0].path),
+        await deleteOpfsFile(scope, rows[0].path + "-journal"),
+      ]) {
+        ok(response.error?.includes("selected database"));
+      }
+      equal(downloaded.length, 2);
+    },
+  );
+
   const log: LogEntryMessage = {
     ...target,
     type: "log-entry",
@@ -128,7 +331,52 @@ test("only the selected document and live instance receive commands, replies and
   equal(selectedRevision(target), 1);
   equal(runs, 1);
   equal(calls, 0);
-  equal((await previewSeed(target, "DROP TABLE users")).success, false);
+  await t.test("missing APIs only disable their own tools", async () => {
+    for (const response of [
+      await getDatabaseInfo(target),
+      await getReleases(target),
+      await previewSeed(target, "DROP TABLE users"),
+    ]) {
+      equal(response.success, false);
+      equal(response.unsupported, true);
+      equal(response.error, undefined);
+    }
+    equal(calls, 0);
+    deepStrictEqual((await getTableList(target)).data, ["users"]);
+    const info = {
+      filename: "foo.sqlite3.sqlite3",
+      version: "default",
+      mode: "release",
+      sqliteVersion: "3.50",
+      libraryVersion: "2.3.1",
+    };
+    Object.assign(db, { devTool: { getInfo: async () => info } });
+    deepStrictEqual((await getDatabaseInfo(target)).data, info);
+    equal(
+      (await getDatabaseInfo(target, { requireSeedPreview: true })).unsupported,
+      true,
+    );
+  });
+
+  await t.test("runtime failures stay visible for supported APIs", async () => {
+    const fail = async () => {
+      throw new Error(
+        "Database details require web-sqlite-js 2.4.0 beta or later.",
+      );
+    };
+    Object.assign(db, {
+      devTool: { getInfo: fail, getReleases: fail, previewSeed: fail },
+    });
+    for (const response of [
+      await getDatabaseInfo(target, { requireSeedPreview: true }),
+      await getReleases(target),
+      await previewSeed(target, "SELECT 1"),
+    ]) {
+      equal(response.success, false);
+      equal(response.unsupported, undefined);
+      ok(response.error?.includes("Database details require"));
+    }
+  });
   Object.assign(db, {
     devTool: {
       execute: async (sql: string) => {

@@ -10,6 +10,7 @@ export const useInspectedWindowRequest = <T>(
   const [data, setData] = useState(initialData);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [unsupported, setUnsupported] = useState(false);
   const enabled = options?.enabled ?? true;
   const generation = useRef(0);
 
@@ -25,12 +26,18 @@ export const useInspectedWindowRequest = <T>(
       if (current !== generation.current || response.stale) {
         return;
       }
+      setUnsupported(!!response.unsupported);
+      if (response.unsupported) {
+        setData(initialData);
+        return;
+      }
       if (!response.success) {
         throw new Error(response.error || "Request failed");
       }
       setData((previous) => response.data ?? previous);
     } catch (failure) {
       if (current === generation.current) {
+        setUnsupported(false);
         setError(failure instanceof Error ? failure.message : String(failure));
       }
     } finally {
@@ -47,5 +54,5 @@ export const useInspectedWindowRequest = <T>(
     };
   }, [load]);
 
-  return { data, isLoading, error, reload: load };
+  return { data, isLoading, error, unsupported, reload: load };
 };

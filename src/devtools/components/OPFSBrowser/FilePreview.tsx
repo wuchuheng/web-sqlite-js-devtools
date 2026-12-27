@@ -1,6 +1,9 @@
 import { useInspectedWindowRequest } from "@/devtools/hooks/useInspectedWindowRequest";
 import { databaseService } from "@/devtools/services/databaseService";
-import type { OpfsFileEntry } from "@/devtools/services/databaseService";
+import type {
+  OpfsFileEntry,
+  OpfsScope,
+} from "@/devtools/services/databaseService";
 import { FiAlertCircle } from "react-icons/fi";
 import { EmptyPreview } from "./EmptyPreview";
 import { PreviewHeader } from "./PreviewHeader";
@@ -12,6 +15,7 @@ import { UnsupportedPreview } from "./UnsupportedPreview";
  * FilePreview component props
  */
 interface FilePreviewProps {
+  scope: OpfsScope;
   /** Selected file entry to preview */
   file: OpfsFileEntry | null;
 }
@@ -31,13 +35,13 @@ interface FilePreviewProps {
  *
  * @example
  * ```tsx
- * <FilePreview file={selectedFile} />
+ * <FilePreview scope={scope} file={selectedFile} />
  * ```
  */
-export const FilePreview = ({ file }: FilePreviewProps): JSX.Element => {
+export const FilePreview = ({ scope, file }: FilePreviewProps): JSX.Element => {
   // 1. Load file content when file prop changes
   const { data, isLoading, error, reload } = useInspectedWindowRequest(
-    () => databaseService.getFileContent(file?.path || ""),
+    () => databaseService.getFileContent(scope, file?.path || ""),
     [file?.path],
     null,
     { enabled: Boolean(file?.path) },
@@ -45,7 +49,7 @@ export const FilePreview = ({ file }: FilePreviewProps): JSX.Element => {
 
   // 2. No file selected - show empty state (TASK-319)
   if (!file) {
-    return <EmptyPreview />;
+    return <EmptyPreview scope={scope} />;
   }
 
   // 3. Loading state - show subtle spinner

@@ -10,7 +10,7 @@ export const OpenedDBList = () => {
     : {
         connected: "Open databases",
         absent: "Waiting for Web SQLite",
-        detached: "Document unavailable",
+        detached: "Reconnecting to the inspected page…",
         error: "Unable to inspect this page",
         ready: "No open databases",
       }[status];
@@ -26,7 +26,7 @@ export const OpenedDBList = () => {
             <p>
               {state.error
                 || (failed
-                  ? "Waiting for the inspected page to reconnect."
+                  ? "Reload the inspected page if the connection does not return."
                   : "Databases appear here as the page opens them.")}
             </p>
           ))}

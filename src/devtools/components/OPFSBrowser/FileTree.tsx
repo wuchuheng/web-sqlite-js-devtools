@@ -16,7 +16,11 @@ import {
 import { IoMdTrash } from "react-icons/io";
 import { TiDocumentText } from "react-icons/ti";
 import { LuFileJson } from "react-icons/lu";
-import { databaseService } from "@/devtools/services/databaseService";
+import {
+  databaseService,
+  isDatabaseFile,
+  type OpfsScope,
+} from "@/devtools/services/databaseService";
 import { useInspectedWindowRequest } from "@/devtools/hooks/useInspectedWindowRequest";
 import type { OpfsFileEntry } from "@/devtools/services/databaseService";
 import { TreeLines } from "./TreeLines";
@@ -45,16 +49,17 @@ const getDirectoryCounts = (entry: OpfsFileEntry): string => {
   }
 
   // 2. Get itemCount or default to zeros
-  const counts = entry.itemCount ?? { files: 0, directories: 0 };
+  const { files, directories } = entry.itemCount ?? {
+    files: 0,
+    directories: 0,
+  };
 
-  // 3. Return formatted string based on counts
-  if (counts.directories === 0) {
-    return `${counts.files} files`;
+  const fileCount = `${files} ${files === 1 ? "file" : "files"}`;
+  if (!directories) {
+    return fileCount;
   }
-  if (counts.files === 0) {
-    return `${counts.directories} dirs`;
-  }
-  return `${counts.files} files ${counts.directories} dirs`;
+  const dirCount = `${directories} ${directories === 1 ? "dir" : "dirs"}`;
+  return files ? `${fileCount} ${dirCount}` : dirCount;
 };
 
 /**
@@ -124,7 +129,7 @@ const getFileIcon = (entry: OpfsFileEntry, isExpanded: boolean): ReactNode => {
   // 3. Return icon based on file extension
   switch (ext) {
     case ".sqlite3":
-      return <FaDatabase className="text-purple-600" size={14} />;
+      return <FaDatabase className="text-emerald-600" size={14} />;
 
     case ".png":
     case ".jpg":
@@ -151,6 +156,7 @@ const getFileIcon = (entry: OpfsFileEntry, isExpanded: boolean): ReactNode => {
  * FileTree component props
  */
 interface FileTreeProps {
+  scope: OpfsScope;
   onDownload: (_path: string, name: string) => Promise<void>;
   onDelete?: (entry: OpfsFileEntry) => void;
   onFileSelect?: (entry: OpfsFileEntry) => void; // NEW (TASK-318)
@@ -161,6 +167,7 @@ interface FileTreeProps {
  * FileTreeItem props for internal use
  */
 interface FileTreeItemProps {
+  scope: OpfsScope;
   entry: OpfsFileEntry;
   level: number;
   onDownload: (_path: string, name: string) => Promise<void>;
@@ -177,6 +184,7 @@ interface FileTreeItemProps {
  * FileTreeItem - Internal component for tree items with lazy-loading (F-012 enhanced, TASK-313 delete button, TASK-318 selection)
  */
 const FileTreeItem = ({
+  scope,
   entry,
   level,
   onDownload,
@@ -196,7 +204,6 @@ const FileTreeItem = ({
   const [error, setError] = useState<string | null>(null);
 
   const isDirectory = entry.type === "directory";
-
   // 11. Calculate directory counts for display (TASK-322)
   const directoryCounts = getDirectoryCounts(entry);
 
@@ -212,7 +219,7 @@ const FileTreeItem = ({
     setError(null);
 
     try {
-      const result = await databaseService.getOpfsFiles(entry.path);
+      const result = await databaseService.getOpfsFiles(scope, entry.path);
       if (result.success && result.data) {
         setChildren(result.data);
         setHasLoaded(true);
@@ -225,17 +232,17 @@ const FileTreeItem = ({
     } finally {
       setIsLoading(false);
     }
-  }, [entry.path, hasLoaded, isLoading, isDirectory]);
+  }, [scope, entry.path, hasLoaded, isLoading, isDirectory]);
 
   // TASK-327: Auto-load root directories on mount
   // 1. Load children when directory is expanded and not yet loaded
   // 2. Dependency array prevents infinite loops
   // 3. Only runs for directories (checked inside)
   useEffect(() => {
-    if (isExpanded && !hasLoaded && isDirectory) {
+    if (isExpanded && !hasLoaded && isDirectory && !error) {
       loadChildren();
     }
-  }, [isExpanded, hasLoaded, isDirectory, loadChildren]);
+  }, [isExpanded, hasLoaded, isDirectory, error, loadChildren]);
 
   const handleClick = useCallback(() => {
     if (!isDirectory) {
@@ -318,6 +325,9 @@ const FileTreeItem = ({
         {/* Name */}
         <span className="flex-1 text-sm truncate" title={entry.name}>
           {entry.name}
+          {entry.purpose && (
+            <small className="opfs-role">{entry.purpose}</small>
+          )}
         </span>
 
         {/* Directory counts (TASK-322) */}
@@ -352,7 +362,7 @@ const FileTreeItem = ({
             </button>
 
             {/* Delete Button (TASK-313) */}
-            {onDelete && (
+            {onDelete && !isDatabaseFile(entry.path) && (
               <button
                 onClick={handleDelete}
                 className="p-1 text-red-500 hover:text-red-700 hover:bg-red-50 rounded"
@@ -397,6 +407,7 @@ const FileTreeItem = ({
         <TreeLines depth={level + 1} isLast={isLast} isCollapsed={!showLines}>
           {children.map((child, index) => (
             <FileTreeItem
+              scope={scope}
               key={`${keyPrefix}/${child.name}`}
               entry={child}
               level={level + 1}
@@ -445,6 +456,7 @@ const FileTreeItem = ({
  * @returns JSX.Element - File tree display
  */
 export const FileTree = ({
+  scope,
   onDownload,
   onDelete,
   onFileSelect,
@@ -474,18 +486,15 @@ export const FileTree = ({
     };
   }, []);
 
-  // Fetch root level files
+  // Read the exact directory SQLite opened in the selected frame.
   const {
     data: entries,
     isLoading,
     error,
     reload,
   } = useInspectedWindowRequest<OpfsFileEntry[]>(
-    () => {
-      console.log("[FileTree] Fetching OPFS files...");
-      return databaseService.getOpfsFiles();
-    },
-    [],
+    () => databaseService.getOpfsFiles(scope),
+    [scope.directory],
     [],
   );
 
@@ -526,6 +535,7 @@ export const FileTree = ({
     <div ref={containerRef} className="flex flex-col">
       {entries.map((entry, index) => (
         <FileTreeItem
+          scope={scope}
           key={entry.name}
           entry={entry}
           level={0}

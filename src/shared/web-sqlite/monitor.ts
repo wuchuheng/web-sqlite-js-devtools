@@ -1,5 +1,5 @@
 import type { DBInterface } from "../../types/DB";
-import type { WebSqliteNamespace } from "../../types/global";
+import type { InspectedGlobals, WebSqliteNamespace } from "../../types/global";
 import type { PageMessage } from "../messages";
 
 // Keep this MAIN script self-contained so page CSP cannot block a dynamic import.
@@ -22,7 +22,8 @@ function identify(db: DBInterface): string {
 }
 
 function readPage() {
-  const snapshot = window.sqlite;
+  const page = window as InspectedGlobals;
+  const snapshot = page.sqlite;
   // Ignore unrelated globals. The library publishes a frozen null-prototype dictionary.
   if (
     snapshot
@@ -31,7 +32,7 @@ function readPage() {
   ) {
     return { entries: Object.entries(snapshot), legacy: undefined };
   }
-  const legacy = window.__web_sqlite;
+  const legacy = page.__web_sqlite;
   if (legacy?.databases && typeof legacy.databases === "object") {
     const entries = Object.entries(legacy.databases).map(
       ([filename, record]): [string, DBInterface] => [

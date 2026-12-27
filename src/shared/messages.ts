@@ -50,6 +50,7 @@ export function subscribeToTab(
   onChange?: (message: ChangeMessage) => void,
 ): () => void {
   let port: chrome.runtime.Port | undefined;
+  let detached = false;
 
   const connect = () => {
     if (port) {
@@ -57,6 +58,8 @@ export function subscribeToTab(
     }
     const next = chrome.runtime.connect({ name: PANEL_PORT + tabId });
     port = next;
+    detached = false;
+    let connected = false;
     next.onMessage.addListener(
       (message: TabState | LogEntryMessage | ChangeMessage) => {
         if (port !== next || message.tabId !== tabId) {
@@ -69,6 +72,8 @@ export function subscribeToTab(
             onLog?.(message);
           }
         } else {
+          connected = message.status === "connected";
+          detached = message.status === "detached";
           onState(message);
         }
       },
@@ -77,6 +82,10 @@ export function subscribeToTab(
       if (port === next) {
         port = undefined;
         onState({ tabId, status: "detached", docs: [], databases: [] });
+        // A worker restart drops a healthy Port. A failed handshake must not loop.
+        if (connected) {
+          connect();
+        }
       }
     });
   };
@@ -87,14 +96,23 @@ export function subscribeToTab(
     }
   };
 
+  const resume = () => {
+    // The panel Port can survive the loss of the inspected document's relay.
+    if (detached && port) {
+      const previous = port;
+      port = undefined;
+      previous.disconnect();
+    }
+    connect();
+  };
   chrome.runtime.onMessage.addListener(onAvailable);
-  window.addEventListener("focus", connect);
-  window.addEventListener("pageshow", connect);
+  window.addEventListener("focus", resume);
+  window.addEventListener("pageshow", resume);
   connect();
   return () => {
     chrome.runtime.onMessage.removeListener(onAvailable);
-    window.removeEventListener("focus", connect);
-    window.removeEventListener("pageshow", connect);
+    window.removeEventListener("focus", resume);
+    window.removeEventListener("pageshow", resume);
     const current = port;
     port = undefined;
     current?.disconnect();

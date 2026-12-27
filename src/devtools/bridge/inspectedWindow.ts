@@ -7,7 +7,7 @@ export type ExecuteOptions = {
   database?: DatabaseTarget;
 };
 
-/** Database requests are document-bound. Page-level OPFS requests use the top frame. */
+/** Database and OPFS requests must target the selected document, including child frames. */
 async function executeInMainWorld<Args extends unknown[], Result>(config: {
   func: (...args: Args) => Result | Promise<Result>;
   args?: Args;

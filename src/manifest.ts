@@ -18,7 +18,12 @@ export default defineManifest({
   },
   action: {
     default_popup: "popup.html",
-    default_icon: "img/logo-48-inactive.png",
+    default_icon: {
+      16: "img/logo-16-inactive.png",
+      32: "img/logo-32-inactive.png",
+      48: "img/logo-48-inactive.png",
+      128: "img/logo-128-inactive.png",
+    },
   },
   devtools_page: "devtools.html",
   background: {

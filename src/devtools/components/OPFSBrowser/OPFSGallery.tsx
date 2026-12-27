@@ -7,32 +7,64 @@ import { FilePreview } from "./FilePreview";
 import { ResizeHandle } from "@/devtools/components/Shared/ResizeHandle";
 import { FiFolder, FiRefreshCw } from "react-icons/fi";
 import "./opfs.css";
-import { databaseService } from "@/devtools/services/databaseService";
+import { useDatabases } from "../../contexts/DatabaseRefreshContext";
+import { useInspectedWindowRequest } from "../../hooks/useInspectedWindowRequest";
+import { useDatabaseRevision } from "../../hooks/useDatabaseRevision";
+import {
+  databaseService,
+  getStorage,
+  type OpfsScope,
+} from "@/devtools/services/databaseService";
 import type { OpfsFileEntry } from "@/devtools/services/databaseService";
 
-/**
- * OPFSGallery component
- *
- * @remarks
- * - Main component for OPFS file browser
- * - Handles file downloads with proper cleanup
- * - Handles file and directory deletion with confirmation modal
- * - Displays toast notifications for success/error feedback
- * - Displays file tree with lazy-loading
- * - TASK-313: Integrated DeleteConfirmModal and Toast components
- * - TASK-318: Two-panel layout with resizable divider and file preview
- * - TASK-320: Updated to green color theme, removed helper notice, white preview background
- *
- * @returns JSX.Element - OPFS file browser layout
- */
 export const OPFSGallery = () => {
+  const { target } = useDatabases();
+  const revision = useDatabaseRevision(target);
+  const { data, error, reload } = useInspectedWindowRequest(
+    () => getStorage(target),
+    [target?.instanceId, revision],
+    null,
+    { enabled: !!target },
+  );
+  if (error) {
+    return (
+      <div className="db-alert" role="alert">
+        {error}
+        <button onClick={reload}>Retry</button>
+      </div>
+    );
+  }
+  if (!target || !data) {
+    return (
+      <div className="opfs-note" role="status">
+        Locating the active database…
+      </div>
+    );
+  }
+  return (
+    <DatabaseFiles
+      key={data.activeFile}
+      scope={{ ...data, target }}
+      reload={reload}
+    />
+  );
+};
+
+const DatabaseFiles = ({
+  scope,
+  reload,
+}: {
+  scope: OpfsScope;
+  reload: () => void;
+}) => {
   // 8. Panel width state (TASK-318: Two-panel layout)
-  const [leftPanelWidth, setLeftPanelWidth] = useState<number>(294);
+  const [leftPanelWidth, setLeftPanelWidth] = useState(320);
   const [revision, setRevision] = useState(0);
-  const refresh = () => {
+  const refresh = useCallback(() => {
+    reload();
     setRevision((n) => n + 1);
     setSelectedFile(null);
-  };
+  }, [reload]);
 
   // 9. Selected file state (TASK-318: File preview)
   const [selectedFile, setSelectedFile] = useState<OpfsFileEntry | null>(null);
@@ -66,33 +98,36 @@ export const OPFSGallery = () => {
   );
 
   // 1. Handle download with error handling
-  const handleDownload = useCallback(async (path: string, name: string) => {
-    setDownloadStatus({ isDownloading: true, filename: name, error: null });
+  const handleDownload = useCallback(
+    async (path: string, name: string) => {
+      setDownloadStatus({ isDownloading: true, filename: name, error: null });
 
-    try {
-      const result = await databaseService.downloadOpfsFile(path);
+      try {
+        const result = await databaseService.downloadOpfsFile(scope, path);
 
-      if (result.success && result.data) {
+        if (result.success && result.data) {
+          setDownloadStatus({
+            isDownloading: false,
+            filename: null,
+            error: null,
+          });
+        } else {
+          setDownloadStatus({
+            isDownloading: false,
+            filename: null,
+            error: result.error ?? "Failed to download file",
+          });
+        }
+      } catch (err) {
         setDownloadStatus({
           isDownloading: false,
           filename: null,
-          error: null,
-        });
-      } else {
-        setDownloadStatus({
-          isDownloading: false,
-          filename: null,
-          error: result.error ?? "Failed to download file",
+          error: err instanceof Error ? err.message : String(err),
         });
       }
-    } catch (err) {
-      setDownloadStatus({
-        isDownloading: false,
-        filename: null,
-        error: err instanceof Error ? err.message : String(err),
-      });
-    }
-  }, []);
+    },
+    [scope],
+  );
 
   // 2. Handle delete click - open modal (TASK-313)
   const handleDeleteClick = useCallback((entry: OpfsFileEntry) => {
@@ -111,12 +146,16 @@ export const OPFSGallery = () => {
     try {
       // Call appropriate delete function based on entry type
       if (selectedEntry.type === "file") {
-        const result = await databaseService.deleteOpfsFile(selectedEntry.path);
+        const result = await databaseService.deleteOpfsFile(
+          scope,
+          selectedEntry.path,
+        );
         if (!result.success) {
           throw new Error(result.error ?? "Failed to delete file");
         }
       } else {
         const result = await databaseService.deleteOpfsDirectory(
+          scope,
           selectedEntry.path,
         );
         if (!result.success) {
@@ -149,7 +188,7 @@ export const OPFSGallery = () => {
     } finally {
       setIsDeleting(false);
     }
-  }, [selectedEntry]);
+  }, [selectedEntry, scope, refresh]);
 
   // 4. Handle modal close (TASK-313)
   const handleModalClose = useCallback(() => {
@@ -182,7 +221,8 @@ export const OPFSGallery = () => {
     <div className="opfs-browser flex flex-col h-full">
       <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
         <header className="opfs-heading">
-          <FiFolder /> Origin private file system
+          <FiFolder />
+          <code title={scope.directory}>/{scope.directory}/</code>
           <button
             type="button"
             className="db-icon"
@@ -236,6 +276,7 @@ export const OPFSGallery = () => {
             <div className="flex-1 overflow-auto py-2">
               <FileTree
                 key={revision}
+                scope={scope}
                 onDownload={handleDownload}
                 onDelete={handleDeleteClick}
                 onFileSelect={setSelectedFile}
@@ -255,7 +296,11 @@ export const OPFSGallery = () => {
 
           {/* Right Panel: Preview (TASK-318: FilePreview) */}
           <div className="flex-1 flex flex-col overflow-hidden bg-white">
-            <FilePreview key={selectedFile?.path} file={selectedFile} />
+            <FilePreview
+              scope={scope}
+              key={selectedFile?.path}
+              file={selectedFile}
+            />
           </div>
         </div>
       </div>

@@ -9,6 +9,7 @@ import {
   type ReleaseInfo,
 } from "@/devtools/services/databaseService";
 import { databaseLabel } from "@/devtools/utils/databaseNames";
+import { UpgradeNotice } from "./UpgradeNotice";
 import { planRollback, validateVersion } from "./versions";
 import "./release-tools.css";
 
@@ -68,6 +69,13 @@ export const MigrationTab = () => {
 
   if (!target) {
     return null;
+  }
+  if (history.unsupported) {
+    return (
+      <section className="release-tools">
+        <UpgradeNotice feature="migration tools" />
+      </section>
+    );
   }
   const current = history.data.at(-1);
   const { targets, removed } = planRollback(history.data, destination);

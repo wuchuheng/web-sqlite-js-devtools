@@ -4,15 +4,9 @@ import { logAdd, logGet, logMeta, logClear } from "@/messaging/channels";
 
 let dbPromise: ReturnType<typeof openDB> | null = null;
 
-async function getDB() {
-  if (dbPromise) {
-    return dbPromise;
-  }
-
+async function initializeLogDatabase() {
+  const db = await openDB("logs", { debug: true });
   try {
-    const db = await openDB("logs.sqlite3", { debug: true });
-
-    // Create table if not exists
     await db.exec(`
       CREATE TABLE IF NOT EXISTS logs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -23,13 +17,20 @@ async function getDB() {
       )
     `);
 
-    console.log("Database initialized in offscreen");
-    dbPromise = Promise.resolve(db);
     return db;
   } catch (err) {
-    console.error("Failed to initialize database in offscreen", err);
+    await db.close();
     throw err;
   }
+}
+
+function getDB() {
+  // Startup and the first message may arrive together. Only open the database once.
+  dbPromise ??= initializeLogDatabase().catch((err) => {
+    dbPromise = null;
+    throw err;
+  });
+  return dbPromise;
 }
 
 // --- Message Handlers ---
@@ -94,7 +95,8 @@ function setupMessaging() {
 
 // Initialize only in the window context (not in the worker spawned by web-sqlite-js)
 if (typeof document !== "undefined") {
-  console.log("Offscreen document starting...");
-  getDB();
+  void getDB().catch((err) =>
+    console.error("Failed to initialize the offscreen log database", err),
+  );
   setupMessaging();
 }

@@ -3,9 +3,11 @@ import { useDatabaseRevision } from "@/devtools/hooks/useDatabaseRevision";
 import { useInspectedWindowRequest } from "@/devtools/hooks/useInspectedWindowRequest";
 import {
   getDatabaseInfo,
+  getStorage,
   getTableList,
 } from "@/devtools/services/databaseService";
 import { databaseLabel } from "@/devtools/utils/databaseNames";
+import { UpgradeNotice } from "../MigrationTab/UpgradeNotice";
 import "../MigrationTab/release-tools.css";
 
 export const AboutTab = () => {
@@ -23,6 +25,12 @@ export const AboutTab = () => {
     [],
     { enabled: !!target },
   );
+  const storage = useInspectedWindowRequest(
+    () => getStorage(target),
+    [target?.instanceId, revision],
+    null,
+    { enabled: !!target },
+  );
 
   if (!target) {
     return null;
@@ -33,36 +41,59 @@ export const AboutTab = () => {
       <div className="release-heading">
         <h2>{databaseLabel(target)}</h2>
         <button
-          disabled={info.isLoading || tables.isLoading}
+          disabled={info.isLoading || tables.isLoading || storage.isLoading}
           onClick={() => {
-            void info.reload();
+            if (!info.unsupported) {
+              void info.reload();
+            }
             void tables.reload();
+            void storage.reload();
           }}
         >
           Refresh
         </button>
       </div>
-      {info.error ? (
+      {info.unsupported ? (
+        <UpgradeNotice feature="database details" />
+      ) : info.error ? (
         <p role="alert">{info.error}</p>
-      ) : db ? (
-        <dl className="release-info">
-          <dt>Active version</dt>
-          <dd>
-            {db.version} · {db.mode}
-          </dd>
-          <dt>web-sqlite-js</dt>
-          <dd>{db.libraryVersion}</dd>
-          <dt>SQLite</dt>
-          <dd>{db.sqliteVersion}</dd>
-          <dt>OPFS file</dt>
-          <dd>
-            /{db.filename}/{db.version}
-            {db.mode === "dev" ? ".dev" : ""}.sqlite3
-          </dd>
-        </dl>
-      ) : (
+      ) : !db ? (
         <p role="status">Reading database details…</p>
-      )}
+      ) : null}
+      <dl className="release-info">
+        {db && !info.error && (
+          <>
+            <dt>Active version</dt>
+            <dd>
+              {db.version} · {db.mode}
+            </dd>
+            <dt>web-sqlite-js</dt>
+            <dd>{db.libraryVersion}</dd>
+            <dt>SQLite</dt>
+            <dd>{db.sqliteVersion}</dd>
+          </>
+        )}
+        <dt>OPFS file</dt>
+        <dd>
+          {storage.error
+            || (storage.data
+              ? `/${storage.data.directory}/${storage.data.activeFile}`
+              : "Locating the active file…")}
+        </dd>
+        <dt>Web SQLite DevTools</dt>
+        <dd>{chrome.runtime.getManifest().version_name}</dd>
+        <dt>Extension license</dt>
+        <dd>
+          <a
+            href="https://github.com/wuchuheng/web-sqlite-js-devtools/blob/main/LICENSE"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline"
+          >
+            MIT + NO CLAUDE (MITNC-1.0)
+          </a>
+        </dd>
+      </dl>
       {tables.error ? (
         <p role="alert">{tables.error}</p>
       ) : (

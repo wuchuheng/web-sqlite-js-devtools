@@ -1,6 +1,9 @@
 import type { ReleaseInfo } from "@/devtools/services/databaseService";
 
 export const validateVersion = (version: string, current: string) => {
+  if (version === "0.0.0") {
+    return "0.0.0 is reserved for the initial database. Choose a higher version.";
+  }
   if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)) {
     return "Enter a version like 1.2.3 without a suffix or leading zeros.";
   }

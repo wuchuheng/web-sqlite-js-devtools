@@ -3,6 +3,7 @@ import { crx } from "@crxjs/vite-plugin";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "path";
+import { readFileSync } from "node:fs";
 
 import manifest from "./src/manifest";
 
@@ -40,6 +41,25 @@ export default defineConfig(({ mode }) => {
         },
       },
     },
-    plugins: [tailwindcss(), crx({ manifest }), react()],
+    plugins: [
+      tailwindcss(),
+      crx({ manifest }),
+      react(),
+      {
+        name: "include-licenses",
+        generateBundle() {
+          for (const [fileName, source] of [
+            ["LICENSE", "LICENSE"],
+            ["web-sqlite-js.LICENSE.txt", "node_modules/web-sqlite-js/LICENSE"],
+          ]) {
+            this.emitFile({
+              type: "asset",
+              fileName,
+              source: readFileSync(source),
+            });
+          }
+        },
+      },
+    ],
   };
 });

@@ -41,7 +41,7 @@ export const Popup = () => {
       <header>
         <img width="22" height="22" src="/img/logo.svg" alt="" />
         <strong>Web SQLite</strong>
-        <small>2.0 Beta</small>
+        <small>{chrome.runtime.getManifest().version_name}</small>
       </header>
       <div className="popup-status" role="status" aria-live="polite">
         {state ? statusText[state.status] : "Checking status..."}

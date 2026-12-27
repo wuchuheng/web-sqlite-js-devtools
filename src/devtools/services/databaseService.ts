@@ -35,6 +35,7 @@ export type ServiceResponse<T> = {
   data?: T;
   error?: string;
   stale?: boolean;
+  unsupported?: boolean;
 };
 
 /**
@@ -109,7 +110,12 @@ export type OpfsFileEntry = {
   size: number; // File size in bytes (0 for directories)
   sizeFormatted: string; // Human-readable size (e.g., "1.5 KB")
   lastModified?: number; // Timestamp (optional, browser support varies)
-  fileType?: string; // NEW: "SQLite Database", "JSON Data", etc. (F-012)
+  fileType?: string;
+  purpose?:
+    | "Current data"
+    | "Version history"
+    | "Development copy"
+    | "Data file";
   itemCount?: {
     // NEW: Child counts for directories (F-012)
     files: number;
@@ -127,9 +133,10 @@ export type OpfsDownloadResult = {
 type Target = DatabaseTarget | null | undefined;
 type Command =
   | { type: "objects" }
+  | { type: "storage" }
   | { type: "completions" }
   | { type: "console"; sql: string }
-  | { type: "info" }
+  | { type: "info"; requireSeedPreview?: boolean }
   | { type: "releases" }
   | { type: "preview"; sql: string }
   | { type: "tables" }
@@ -148,6 +155,12 @@ type Command =
 
 type Results = {
   objects: SchemaObject[];
+  storage: {
+    directory: string;
+    /** Relative to the selected database directory, including versions/ when present. */
+    activeFile: string;
+    metadataFile: "metadata.sqlite3" | "release.sqlite3";
+  };
   completions: Record<string, string[]>;
   console: ConsoleResult;
   info: DatabaseInfo;
@@ -251,6 +264,49 @@ async function inspectDatabase(
           truncated: result.length > 10000,
         });
       }
+      case "storage": {
+        const [main] = await query(
+          "SELECT file FROM pragma_database_list WHERE name = 'main'",
+        );
+        const file = main?.file;
+        const parts =
+          typeof file === "string" ? file.replace(/^\//, "").split("/") : [];
+        const [directory, first, second] = parts;
+        const versionFile =
+          /^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}(?:\.dev)?\.sqlite3$/;
+        // Inspect the actual main file. A short database name itself can end in .sqlite3.
+        if (
+          parts.length === 3
+          && directory
+          && directory !== "."
+          && directory !== ".."
+          && directory === target.name
+          && first === "versions"
+          && versionFile.test(second)
+        ) {
+          return ok({
+            directory,
+            activeFile: `versions/${second}`,
+            metadataFile: "metadata.sqlite3",
+          });
+        }
+        // Published 2.3.1 and 2.4.0-beta.0 use a flat directory with a suffix.
+        if (
+          parts.length === 2
+          && directory.endsWith(".sqlite3")
+          && directory.slice(0, -".sqlite3".length).trim() === target.name
+          && (first === "default.sqlite3" || versionFile.test(first))
+        ) {
+          return ok({
+            directory,
+            activeFile: first,
+            metadataFile: "release.sqlite3",
+          });
+        }
+        throw new Error(
+          "The active database has no Web SQLite directory in OPFS.",
+        );
+      }
       case "objects": {
         return ok(
           await query(
@@ -269,24 +325,22 @@ async function inspectDatabase(
         return ok(schema);
       }
       case "info":
-        if (!db.devTool?.getInfo) {
-          throw new Error(
-            "Database details require web-sqlite-js 2.4.0 beta or later.",
-          );
+        if (
+          typeof db.devTool?.getInfo !== "function"
+          || (command.requireSeedPreview
+            && typeof db.devTool.previewSeed !== "function")
+        ) {
+          return { success: false, unsupported: true };
         }
         return ok(await db.devTool.getInfo());
       case "releases":
-        if (!db.devTool?.getReleases) {
-          throw new Error(
-            "Release history requires web-sqlite-js 2.4.0 beta or later.",
-          );
+        if (typeof db.devTool?.getReleases !== "function") {
+          return { success: false, unsupported: true };
         }
         return ok(await db.devTool.getReleases());
       case "preview":
-        if (!db.devTool?.previewSeed) {
-          throw new Error(
-            "Isolated preview requires web-sqlite-js 2.4.0 beta or later.",
-          );
+        if (typeof db.devTool?.previewSeed !== "function") {
+          return { success: false, unsupported: true };
         }
         await db.devTool.previewSeed(command.sql);
         return ok(null);
@@ -458,7 +512,12 @@ async function request<C extends Command>(
       return stale;
     }
     if (!reply.success || !reply.data) {
-      return { success: false, error: reply.error, stale: reply.stale };
+      return {
+        success: false,
+        error: reply.error,
+        stale: reply.stale,
+        unsupported: reply.unsupported,
+      };
     }
     const data = JSON.parse(reply.data, (_, value) => {
       const marker = value?.$sqlite;
@@ -489,8 +548,10 @@ export const getObjects = (target: Target) =>
   request(target, { type: "objects" });
 export const getCompletions = (target: Target) =>
   request(target, { type: "completions" });
-export const getDatabaseInfo = (target: Target) =>
-  request(target, { type: "info" });
+export const getDatabaseInfo = (
+  target: Target,
+  options?: { requireSeedPreview?: boolean },
+) => request(target, { type: "info", ...options });
 export const getReleases = (target: Target) =>
   request(target, { type: "releases" });
 export const previewSeed = (target: Target, sql: string) =>
@@ -541,32 +602,49 @@ export const devRollback = (
 export const getDbVersion = (target: Target) =>
   request(target, { type: "version" });
 
-/**
- * List OPFS files with lazy loading
- *
- * @remarks
- * 1. Access OPFS root and navigate to path
- * 2. List directory contents and filter
- * 3. Format and return entries
- *
- * @param path - Optional path to navigate to (defaults to root)
- * @param dbname - Optional database name to filter entries
- * @returns OPFS file entries with metadata
- *
- * @example
- * ```typescript
- * const result = await databaseService.getOpfsFiles();
- * if (result.success) {
- *   console.log(result.data); // [{ name: "file.sqlite", type: "file", ... }]
- * }
- * ```
- */
+export type OpfsScope = Results["storage"] & { target: DatabaseTarget };
+
+export const getStorage = (target: Target) =>
+  request(target, { type: "storage" });
+
+function inScope(scope: OpfsScope, path: string) {
+  return (
+    currentSelection(scope.target)
+    && path.startsWith(scope.directory + "/")
+    && !path.split("/").some((part) => !part || part === "." || part === "..")
+  );
+}
+
+export function isDatabaseFile(path: string) {
+  return /\.sqlite3(?:-.*)?$/i.test(path.split("/").at(-1) ?? "");
+}
+
+function protectedPath(scope: OpfsScope, path: string) {
+  return (
+    isDatabaseFile(path)
+    || `${scope.directory}/${scope.activeFile}`.startsWith(path + "/")
+  );
+}
+
+const outside = {
+  success: false,
+  error:
+    "This operation is unavailable for the selected database file or directory.",
+};
+
 export const getOpfsFiles = async (
-  path?: string,
-  dbname?: string,
+  scope: OpfsScope,
+  path = scope.directory,
 ): Promise<ServiceResponse<OpfsFileEntry[]>> => {
+  if (
+    !currentSelection(scope.target)
+    || (path !== scope.directory && !inScope(scope, path))
+  ) {
+    return outside;
+  }
   return inspectedWindowBridge.execute({
-    func: async (pathArg?: string, dbnameArg?: string) => {
+    options: { database: scope.target },
+    func: async (pathArg: string, activePath: string, metadataPath: string) => {
       try {
         const ok = <T>(data: T) => ({ success: true as const, data });
         const fail = (message: string) => ({
@@ -595,19 +673,9 @@ export const getOpfsFiles = async (
 
         const root = await navigator.storage.getDirectory();
 
-        // Navigate to path if provided
         let currentDir = root;
-        if (pathArg && pathArg.trim() !== "") {
-          const segments = pathArg.split("/").filter(Boolean);
-          for (const segment of segments) {
-            try {
-              currentDir = await currentDir.getDirectoryHandle(segment, {
-                create: false,
-              });
-            } catch {
-              return fail(`Path not found: ${pathArg}`);
-            }
-          }
+        for (const segment of pathArg.split("/")) {
+          currentDir = await currentDir.getDirectoryHandle(segment);
         }
 
         // Helper function to detect file type (F-012)
@@ -643,17 +711,11 @@ export const getOpfsFiles = async (
 
         // Phase 2: List directory contents and filter
         const entries: OpfsFileEntry[] = [];
-        const basePath = pathArg ? pathArg.replace(/^\/+|\/+$/g, "") : "";
-
+        const dataDirectory = activePath.slice(0, activePath.lastIndexOf("/"));
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         for await (const entry of (currentDir as any).values()) {
           const entryName = entry.name;
-          const entryPath = basePath ? `${basePath}/${entryName}` : entryName;
-
-          // Filter by dbname if provided
-          if (dbnameArg && !entryName.includes(dbnameArg)) {
-            continue;
-          }
+          const entryPath = `${pathArg}/${entryName}`;
 
           // Get entry metadata
           const kind = entry.kind;
@@ -700,8 +762,27 @@ export const getOpfsFiles = async (
             }
           }
 
+          let purpose: OpfsFileEntry["purpose"];
+          if (kind === "file") {
+            if (entryPath === activePath) {
+              purpose = "Current data";
+            } else if (entryPath === metadataPath) {
+              purpose = "Version history";
+            } else if (
+              pathArg === dataDirectory
+              && entryName.endsWith(".dev.sqlite3")
+            ) {
+              purpose = "Development copy";
+            } else if (
+              pathArg === dataDirectory
+              && entryName.endsWith(".sqlite3")
+            ) {
+              purpose = "Data file";
+            }
+          }
           entries.push({
             name: entryName,
+            purpose,
             path: entryPath,
             type: kind === "file" ? ("file" as const) : ("directory" as const),
             size,
@@ -712,21 +793,40 @@ export const getOpfsFiles = async (
           });
         }
 
-        // Phase 3: Return formatted entries
+        const rank = (entry: OpfsFileEntry) =>
+          entry.path === activePath || activePath.startsWith(entry.path + "/")
+            ? 0
+            : entry.path === metadataPath
+              ? 1
+              : 2;
+        entries.sort(
+          (a, b) =>
+            rank(a) - rank(b)
+            || a.name.localeCompare(b.name, undefined, { numeric: true }),
+        );
         return ok(entries);
       } catch (error) {
         return { success: false as const, error: String(error) };
       }
     },
-    args: [path, dbname],
+    args: [
+      path,
+      `${scope.directory}/${scope.activeFile}`,
+      `${scope.directory}/${scope.metadataFile}`,
+    ],
   });
 };
 
 /** File URLs belong to the page origin. Trigger the download in that document. */
 export const downloadOpfsFile = async (
+  scope: OpfsScope,
   path: string,
 ): Promise<ServiceResponse<OpfsDownloadResult>> => {
+  if (!inScope(scope, path)) {
+    return outside;
+  }
   return inspectedWindowBridge.execute({
+    options: { database: scope.target },
     func: async (filePath: string) => {
       try {
         const ok = <T>(data: T) => ({ success: true as const, data });
@@ -787,31 +887,15 @@ export const downloadOpfsFile = async (
   });
 };
 
-/**
- * Delete OPFS file (F-012)
- *
- * @remarks
- * 1. Navigate to file path in OPFS
- * 2. Delete file using removeEntry()
- * 3. Return success response
- *
- * @param path - Full path to the file to delete
- * @returns Service response (void on success, error on failure)
- *
- * @example
- * ```typescript
- * const result = await databaseService.deleteOpfsFile("/data/test.db");
- * if (result.success) {
- *   console.log("File deleted successfully");
- * } else {
- *   console.error("Delete failed:", result.error);
- * }
- * ```
- */
 export const deleteOpfsFile = async (
+  scope: OpfsScope,
   path: string,
 ): Promise<ServiceResponse<void>> => {
+  if (!inScope(scope, path) || protectedPath(scope, path)) {
+    return outside;
+  }
   return inspectedWindowBridge.execute({
+    options: { database: scope.target },
     func: async (filePath: string) => {
       try {
         const ok = <T>(data: T) => ({ success: true as const, data });
@@ -862,31 +946,15 @@ export const deleteOpfsFile = async (
   });
 };
 
-/**
- * Delete OPFS directory recursively (F-012)
- *
- * @remarks
- * 1. Navigate to directory path in OPFS
- * 2. Count items before delete
- * 3. Delete recursively using removeEntry()
- *
- * @param path - Full path to the directory to delete
- * @returns Service response with item count on success, error on failure
- *
- * @example
- * ```typescript
- * const result = await databaseService.deleteOpfsDirectory("/data/old");
- * if (result.success) {
- *   console.log(`Deleted ${result.data.itemCount} items`);
- * } else {
- *   console.error("Delete failed:", result.error);
- * }
- * ```
- */
 export const deleteOpfsDirectory = async (
+  scope: OpfsScope,
   path: string,
 ): Promise<ServiceResponse<{ itemCount: number }>> => {
+  if (!inScope(scope, path) || protectedPath(scope, path)) {
+    return outside;
+  }
   return inspectedWindowBridge.execute({
+    options: { database: scope.target },
     func: async (dirPath: string) => {
       try {
         const ok = <T>(data: T) => ({ success: true as const, data });
@@ -954,28 +1022,8 @@ export const deleteOpfsDirectory = async (
   });
 };
 
-/**
- * Get file content from OPFS for preview (F-013)
- *
- * @remarks
- * 1. Navigate to file path and retrieve file handle
- * 2. Detect file type and read content appropriately
- * 3. Return content with metadata and enforce size limits
- *
- * @param path - Full path to the file in OPFS
- * @returns File content response with type, content, and metadata
- *
- * @example
- * ```typescript
- * const result = await databaseService.getFileContent("/logs/app.log");
- * if (result.success) {
- *   console.log(result.data.type); // "text"
- *   console.log(result.data.content); // "file contents..."
- *   console.log(result.data.metadata.size); // 1234
- * }
- * ```
- */
 export const getFileContent = async (
+  scope: OpfsScope,
   path: string,
 ): Promise<
   ServiceResponse<{
@@ -988,7 +1036,11 @@ export const getFileContent = async (
     };
   }>
 > => {
+  if (!inScope(scope, path)) {
+    return outside;
+  }
   return inspectedWindowBridge.execute({
+    options: { database: scope.target },
     func: async (filePath: string) => {
       try {
         const ok = <T>(data: T) => ({ success: true as const, data });

@@ -91,6 +91,19 @@
   color: var(--danger);
   white-space: pre-wrap;
 }
+.release-upgrade {
+  display: grid;
+  gap: 8px;
+  max-width: 60ch;
+}
+.release-upgrade code {
+  justify-self: start;
+  padding: 6px 10px;
+  border-radius: 4px;
+  background: var(--soft);
+  font: 12px/1.5 var(--mono);
+  user-select: all;
+}
 .release-tools [role="status"],
 .release-history strong {
   color: var(--brand);

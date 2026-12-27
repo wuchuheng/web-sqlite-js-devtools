@@ -66,6 +66,8 @@ graph TB
 
 ## Quick Start
 
+The [Playground](https://web-sqlite-js.wuchuheng.com/#playground) runs `web-sqlite-js@2.4.0-beta.1`. Choose **Try it live** and look for `window.sqlite["local-demo"]`. To run this version in your own test app, use `npm install --save-exact web-sqlite-js@2.4.0-beta.1`. Review the [OPFS storage change](#opfs-structure) before upgrading.
+
 Read the current window's connections in the console or through DevTools. Both `openDB("users")` and `openDB("users.sqlite3")` use the key `users`. Only one of them can be open at a time in the same window. Each iframe has its own collection.
 
 ```js
@@ -389,34 +391,35 @@ db.onLog((log) => {
 ### Get Release History
 
 ```typescript
-const dbRecord = window.__web_sqlite.databases["myapp.sqlite3"];
-
-// Get all versions
-const versions = Array.from(dbRecord.migrationSQL.keys()).sort();
-console.log("Versions:", versions);
-
-// Get current version (query metadata DB via internal API)
-// Note: This requires internal access to metadata DB
+const db = window.sqlite?.["local-demo"];
+if (!db) throw new Error("Choose Try it live first");
+console.log(await db.devTool.getInfo());
+console.table(await db.devTool.getReleases());
 ```
 
 ### Dev Tooling
 
 ```typescript
-const db = window.sqlite?.["myapp"];
-if (!db) throw new Error("Open myapp first");
+const db = window.sqlite?.["local-demo"];
+if (!db) throw new Error("Choose Try it live first");
+const { version } = await db.devTool.getInfo();
+if (version !== "0.0.0") throw new Error("Use a fresh practice database");
 
-// Create a new dev version
-await db.devTool.release({
-  version: "1.0.1",
-  migrationSQL: "ALTER TABLE users ADD COLUMN age INTEGER;",
-  seedSQL: "UPDATE users SET age = 25 WHERE age IS NULL;",
-});
+// Test seed SQL on a temporary copy of the current version.
+await db.devTool.previewSeed("UPDATE users SET username = 'Preview' WHERE id = 1");
 
-// Rollback to previous version
-await db.devTool.rollback("1.0.0");
-
-// Note: Cannot rollback below latest release version
+// Create a persistent dev copy and switch the app to it.
+await db.devTool.release(
+  {
+    version: "0.0.1",
+    migrationSQL: "ALTER TABLE users ADD COLUMN age INTEGER",
+    seedSQL: "UPDATE users SET age = 25 WHERE age IS NULL",
+  },
+  version,
+);
 ```
+
+Seed preview discards the copy after each run. Creating a dev version persists it across reloads. To discard the example dev version and its data, call `await db.devTool.rollback("0.0.0", "0.0.1")`. A rollback can only remove dev versions above the latest formal release. Both operations accept the expected current version to detect stale confirmations.
 
 ---
 
@@ -474,6 +477,7 @@ interface DBInterface {
   ): Promise<T>;
   close(): Promise<void>;
   onLog(callback: (log: LogEntry) => void): () => void;
+  onChange(callback: () => void): () => void;
   devTool: DevTool;
 }
 
@@ -499,8 +503,12 @@ type LogEntry = {
 };
 
 type DevTool = {
-  release(input: ReleaseConfig): Promise<void>;
-  rollback(version: string): Promise<void>;
+  execute(sql: string, params?: SQLParams): Promise<InspectionResult>;
+  getInfo(): Promise<DatabaseInfo>;
+  getReleases(): Promise<ReleaseInfo[]>;
+  previewSeed(sql: string): Promise<void>;
+  release(input: ReleaseConfig, expectedVersion?: string): Promise<void>;
+  rollback(version: string, expectedVersion?: string): Promise<void>;
 };
 ```
 
@@ -546,33 +554,21 @@ try {
 
 ---
 
-## OPFS Structure (v2.1.0+)
+## OPFS Structure
 
-### Flat File Structure
+The published `2.4.0-beta.1` library keeps metadata separate from data files. After creating the example dev version above, the Playground's practice database looks like this.
 
-```
-OPFS Root
-└── {dbname}/
-    ├── release.sqlite3          # Metadata DB
-    ├── default.sqlite3          # Initial empty database (version "default")
-    ├── 0.0.0.sqlite3           # Version 0.0.0 database
-    ├── 0.0.1.sqlite3           # Version 0.0.1 database
-    ├── 1.0.0.sqlite3           # Version 1.0.0 database (release)
-    ├── 1.0.1.dev.sqlite3       # Dev version with .dev suffix
-    └── {version}.sqlite3       # Other versions
+```text
+local-demo/
+├── metadata.sqlite3
+└── versions/
+    ├── 0.0.0.sqlite3
+    └── 0.0.1.dev.sqlite3
 ```
 
-**Note**: `default.sqlite3` is the system-generated base version and is always present. User-provided versions must follow semver format (`x.y.z`).
+The initial version `0.0.0` is reserved. Use strictly increasing `x.y.z` versions without leading zeros. Formal releases use `versions/<version>.sqlite3`. To locate the active file, read `SELECT file FROM pragma_database_list WHERE name = 'main'`. The `filename` from `getInfo()` identifies the directory.
 
-### Migration from v2.0.0
-
-If the library detects a v2.0.0 nested structure, it automatically migrates to v2.1.0 flat structure:
-
-1. Creates backup of existing structure
-2. Converts to flat file naming
-3. Reads SQL files into memory Maps
-4. Deletes nested directories
-5. Restores from backup on failure
+Back up your application data before upgrading. Earlier `2.3.1` and `2.4.0-beta.0` pages use `local-demo.sqlite3/default.sqlite3` and `local-demo.sqlite3/release.sqlite3`. The extension recognizes both layouts. The new library does not migrate the old files.
 
 ---
 
@@ -630,18 +626,13 @@ window.addEventListener("web-sqlite:closed", onClose);
 await db.query("SELECT name FROM sqlite_master WHERE type='table'");
 await db.query("PRAGMA table_info(users)");
 
-// === Legacy release metadata ===
-const record = window.__web_sqlite.databases["myapp.sqlite3"];
-record.migrationSQL.get("1.0.0");
-record.seedSQL.get("1.0.0");
-
 // === Dev tools ===
-await db.devTool.release({ version: "1.0.1", migrationSQL: "..." });
-await db.devTool.rollback("1.0.0");
+console.log(await db.devTool.getInfo());
+console.table(await db.devTool.getReleases());
 ```
 
 ---
 
 **Maintainer**: wuchuheng <root@wuchuheng.com>
-**License**: MIT
+**Extension license** [MIT + NO CLAUDE (MITNC-1.0)](https://github.com/wuchuheng/web-sqlite-js-devtools/blob/main/LICENSE)
 **Homepage**: https://web-sqlite-js.wuchuheng.com

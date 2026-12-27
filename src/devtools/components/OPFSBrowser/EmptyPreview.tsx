@@ -1,8 +1,14 @@
-import { FiFileText } from "react-icons/fi";
+import { FiDatabase } from "react-icons/fi";
+import type { OpfsScope } from "../../services/databaseService";
 
-export const EmptyPreview = () => (
+export const EmptyPreview = ({ scope }: { scope: OpfsScope }) => (
   <div className="opfs-note">
-    <FiFileText size={24} />
-    <span>Select a file to preview its contents.</span>
+    <FiDatabase size={24} />
+    <strong>Current data</strong>
+    <code>{scope.activeFile}</code>
+    <span>This file holds your tables and rows.</span>
+    <span>
+      <code>{scope.metadataFile}</code> tracks versions and migration locks.
+    </span>
   </div>
 );

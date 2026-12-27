@@ -102,8 +102,9 @@ const DevToolsContent = () => {
             <Route path="migration" element={<MigrationTab />} />
             <Route path="seed" element={<SeedTab />} />
             <Route path="about" element={<AboutTab />} />
+            <Route path="opfs" element={<OPFSGallery />} />
           </Route>
-          <Route path="/opfs" element={<OPFSGallery />} />
+
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
