@@ -12,6 +12,7 @@ export default [
   {
     ignores: [
       "build/**",
+      "build-dev/**",
       "dist/**",
       "node_modules/**",
       "*.config.js",

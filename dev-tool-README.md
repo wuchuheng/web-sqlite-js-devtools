@@ -68,7 +68,7 @@ graph TB
 
 [Web SQLite DevTools 2.0.0-beta.2](README.md#load-the-extension) adds **Tables**, **Query**, **Log**, **Migrations** and **OPFS** to the SQLite panel. **Settings → About** reports the extension version. The panel footer shows the page's library and SQLite versions when the connection exposes them. Change the light or dark theme in **Settings** or the sidebar.
 
-From this checkout, run `./start-chromuim.sh` after installing dependencies. If Chromium reuses the running profile, reload the extension in `chrome://extensions`, reload the inspected page, then close and reopen DevTools.
+From this checkout, run `./start-chromuim.sh` after installing dependencies. If Chromium reuses the running profile, reload the extension in `chrome://extensions`, then close and reopen DevTools. Opening **SQLite** tries to restore a missing page connection once. If the connection is still missing, check site access and reload the inspected page.
 
 The [Playground](https://web-sqlite-js.wuchuheng.com/#playground) runs `web-sqlite-js@2.4.0-beta.1`. Choose **Try it live** and look for `window.sqlite["local-demo"]`. To run this version in your own test app, use `npm install --save-exact web-sqlite-js@2.4.0-beta.1`. Review the [OPFS storage change](#opfs-structure) before upgrading.
 

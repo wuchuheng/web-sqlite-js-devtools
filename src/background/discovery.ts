@@ -1,3 +1,4 @@
+import { INSPECT, REPORT } from "../shared/messaging/channel";
 import { setTabIcon, tabState, type DocumentSnapshot } from "./iconState";
 import {
   DOCUMENT_AVAILABLE,
@@ -92,21 +93,87 @@ function attachDocument(port: Port) {
   });
 }
 
-function requestSnapshot(tabId: number) {
-  // Reaches every live relay, including those unknown to a restarted worker.
-  void chrome.tabs.sendMessage(tabId, { type: REQUEST_SNAPSHOT }).catch(() => {
-    if (!documents.has(tabId)) {
-      setTabIcon(tabId, false);
-      sendToPanels(tabId, {
-        tabId,
-        docs: [],
-        databases: [],
-        status: "error",
-        error:
-          "Cannot inspect this page. Reload the page or check extension access.",
-      });
-    }
+// Reloading the extension invalidates the isolated relay, but the page observer can survive.
+export async function restoreInspection(tabId: number) {
+  const frames = await chrome.scripting.executeScript({
+    target: { tabId, allFrames: true },
+    func: (inspect: string, report: string) => {
+      if (!["http:", "https:"].includes(location.protocol)) {
+        return null;
+      }
+      let observed = false;
+      const received = () => {
+        observed = true;
+      };
+      window.addEventListener(report, received);
+      window.dispatchEvent(new Event(inspect));
+      window.removeEventListener(report, received);
+      return observed;
+    },
+    args: [INSPECT, REPORT],
   });
+  const scripts = chrome.runtime.getManifest().content_scripts ?? [];
+  for (const script of scripts) {
+    if (!script.js?.length) {
+      continue;
+    }
+    const world =
+      "world" in script && script.world === "MAIN" ? "MAIN" : "ISOLATED";
+    const documentIds = frames.flatMap((frame) =>
+      typeof frame.result === "boolean"
+      && (world !== "MAIN" || !frame.result)
+      && "documentId" in frame
+      && typeof frame.documentId === "string"
+        ? [frame.documentId]
+        : [],
+    );
+    if (documentIds.length) {
+      const target = { tabId, documentIds };
+      await chrome.scripting.executeScript({ target, world, files: script.js });
+      if (world === "ISOLATED") {
+        // The relay sends the snapshot after its module loads.
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+const restoring = new Set<number>();
+
+function requestSnapshot(tabId: number, panel?: Port) {
+  // Reaches every live relay, including those unknown to a restarted worker.
+  void chrome.tabs
+    .sendMessage(tabId, { type: REQUEST_SNAPSHOT })
+    .catch(async () => {
+      if (documents.has(tabId) || restoring.has(tabId)) {
+        return;
+      }
+      // Only a panel or popup attachment can initiate recovery, never background tab activation.
+      if (panel && panels.has(panel)) {
+        restoring.add(tabId);
+        try {
+          if (await restoreInspection(tabId)) {
+            return;
+          }
+        } catch {
+          // Restricted URLs, revoked access and navigations can prevent injection.
+        } finally {
+          restoring.delete(tabId);
+        }
+      }
+      if (!documents.has(tabId)) {
+        setTabIcon(tabId, false);
+        sendToPanels(tabId, {
+          tabId,
+          docs: [],
+          databases: [],
+          status: "error",
+          error:
+            "Cannot inspect this page. Reload the page or check extension access.",
+        });
+      }
+    });
 }
 
 export function startDiscovery() {
@@ -121,7 +188,7 @@ export function startDiscovery() {
       }
       panels.set(port, tabId);
       port.onDisconnect.addListener(() => panels.delete(port));
-      requestSnapshot(tabId);
+      requestSnapshot(tabId, port);
     }
   });
   chrome.runtime.onMessage.addListener((message, sender) => {

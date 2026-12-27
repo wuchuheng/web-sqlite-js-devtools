@@ -1,5 +1,6 @@
 # Ignore artifacts:
 build
+build-dev
 coverage
 node_modules
 pnpm-lock.yaml

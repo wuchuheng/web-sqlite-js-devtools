@@ -1,4 +1,5 @@
 import { strict as assert } from "node:assert";
+import { restoreInspection } from "../src/background/discovery";
 import { tabState } from "../src/background/iconState";
 import { INSPECT, REPORT, readReport } from "../src/shared/messaging/channel";
 import { monitorAndNotifyBackground } from "../src/shared/web-sqlite/monitor";
@@ -108,3 +109,52 @@ assert.equal(first.callbacks.size, 0);
 assert.equal(first.watchers.size, 0);
 assert.equal(readReport(new CustomEvent(REPORT, { detail: "{" })), undefined);
 console.log("Discovery checks passed");
+
+// The old MAIN observer must keep its instance IDs and exactly one log listener.
+const injections: unknown[] = [];
+Object.assign(globalThis, {
+  location: { protocol: "https:" },
+  chrome: {
+    runtime: {
+      getManifest: () => ({
+        content_scripts: [
+          { world: "MAIN", js: ["observer.js"] },
+          { js: ["relay.js"] },
+        ],
+      }),
+    },
+    scripting: {
+      executeScript: async (options: {
+        func?: (inspect: string, report: string) => boolean | null;
+        args: [string, string];
+      }) => {
+        if (options.func) {
+          const missing = options.func(...options.args);
+          const stop = monitorAndNotifyBackground();
+          const existing = options.func(...options.args);
+          stop();
+          return [
+            { documentId: "main", result: existing },
+            { documentId: "child", result: missing },
+            { documentId: "restricted", result: null },
+          ];
+        }
+        injections.push(options);
+        return [];
+      },
+    },
+  },
+});
+assert.equal(await restoreInspection(42), true);
+assert.deepEqual(injections, [
+  {
+    target: { tabId: 42, documentIds: ["child"] },
+    world: "MAIN",
+    files: ["observer.js"],
+  },
+  {
+    target: { tabId: 42, documentIds: ["main", "child"] },
+    world: "ISOLATED",
+    files: ["relay.js"],
+  },
+]);

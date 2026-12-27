@@ -19,7 +19,7 @@ fi
 
 printf 'Loading Web SQLite DevTools %s from %s\n' "$(node -p 'require("./build/manifest.json").version_name')" "$EXT_DIR"
 if [[ -L "$USER_DATA_DIR/SingletonLock" ]]; then
-  echo "Chromium may reuse a running profile. Reload the extension in chrome://extensions, reload the inspected page and reopen DevTools."
+  echo "Chromium may reuse a running profile. Reload the extension in chrome://extensions and reopen DevTools. If needed, reload the inspected page."
 fi
 exec "${CHROMIUM_BIN:-chromium}" \
   --remote-debugging-port="${CHROMIUM_DEBUG_PORT:-9222}" \

@@ -24,7 +24,7 @@ The result grid displays 100 rows per page from at most 10,000 returned rows. A 
 
 ## Browser verification
 
-Run the automated checks in the [README](../../README.md). Load the extracted ZIP in a fresh Chromium profile or run `./start-chromuim.sh` from the extension checkout. If Chromium reuses an existing process for the profile, reload the extension in `chrome://extensions`, reload the inspected page, then close and reopen DevTools.
+Run the automated checks in the [README](../../README.md). Load the extracted ZIP in a fresh Chromium profile or run `./start-chromuim.sh` from the extension checkout. If Chromium reuses an existing process for the profile, reload the extension in `chrome://extensions`, then close and reopen DevTools. Opening **SQLite** tries to restore a missing page connection once. If the connection is still missing, check site access and reload the inspected page.
 
 1. Open **SQLite** and select `local-demo` in Playground practice mode. Verify **Settings → About** reports `2.0.0-beta.2`, the footer reports `web-sqlite-js 2.4.0-beta.1` and a fresh database starts at `0.0.0`. Check **Shortcuts**, toggle the theme, reopen the panel and check the saved theme.
 2. Insert a practice row on the page. Read it in Tables and Query, inspect its log and execute an INSERT with RETURNING. Read the row back once. Commit two changes together in a test app. Verify that the visible table updates and that a rolled-back delete and an idle view do not trigger more reads.

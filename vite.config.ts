@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import manifest from "./src/manifest";
 
 // https://vitejs.dev/config/
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ command }) => {
   return {
     resolve: {
       alias: {
@@ -20,13 +20,13 @@ export default defineConfig(({ mode }) => {
       strictPort: true,
       hmr: {
         host: "localhost",
-        port: 5173,
         protocol: "ws",
       },
     },
     build: {
       emptyOutDir: true,
-      outDir: "build",
+      // CRXJS replaces the output with development loaders while Vite is serving.
+      outDir: command === "serve" ? "build-dev" : "build",
       modulePreload: {
         polyfill: false,
       },
