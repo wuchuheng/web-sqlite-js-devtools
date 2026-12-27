@@ -1,5 +1,6 @@
 import { Outlet, useParams } from "react-router-dom";
 import { FiRefreshCw } from "react-icons/fi";
+import { SqlText } from "../../utils/sqlHighlighter";
 import { useExplorer } from "./ExplorerContext";
 import { OpenedTableTabs } from "./OpenedTableTabs";
 import { categories } from "../Sidebar/DatabaseList";
@@ -62,7 +63,13 @@ export const TablesTab = () => {
                     {item.tableName !== item.name && (
                       <small>{item.tableName}</small>
                     )}
-                    <code>{item.sql || "Automatic index"}</code>
+                    <code>
+                      {item.sql ? (
+                        <SqlText sql={item.sql} inline />
+                      ) : (
+                        "Automatic index"
+                      )}
+                    </code>
                   </button>
                 ))}
               </section>

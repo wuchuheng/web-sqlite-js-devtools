@@ -2,8 +2,9 @@ import { SQLite } from "@codemirror/lang-sql";
 import { highlightTree, tagHighlighter, tags } from "@lezer/highlight";
 import { memo, type ReactNode } from "react";
 
-const colors = tagHighlighter([
-  { tag: tags.keyword, class: "sql-keyword" },
+export const sqlHighlighter = tagHighlighter([
+  { tag: [tags.keyword, tags.null, tags.bool], class: "sql-keyword" },
+  { tag: tags.typeName, class: "sql-type" },
   { tag: tags.string, class: "sql-string" },
   { tag: tags.number, class: "sql-number" },
   { tag: tags.comment, class: "sql-comment" },
@@ -24,7 +25,7 @@ export const SqlText = memo(function SqlText({
   let end = 0;
   highlightTree(
     SQLite.language.parser.parse(prefix),
-    colors,
+    sqlHighlighter,
     (from, to, style) => {
       if (from > end) {
         parts.push(sql.slice(end, from));

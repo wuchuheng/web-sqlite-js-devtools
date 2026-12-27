@@ -7,28 +7,17 @@ import {
   completionKeymap,
 } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
-import {
-  bracketMatching,
-  HighlightStyle,
-  syntaxHighlighting,
-} from "@codemirror/language";
+import { bracketMatching, syntaxHighlighting } from "@codemirror/language";
 import { sql, SQLite } from "@codemirror/lang-sql";
 import { Compartment, Prec } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers } from "@codemirror/view";
-import { tags } from "@lezer/highlight";
+import { sqlHighlighter } from "../../utils/sqlHighlighter";
 import { formatSql } from "./formatSql";
 import { getCompletions } from "../../services/databaseService";
 import type { DatabaseTarget } from "../../../shared/messages";
 
 const language = new Compartment();
-const highlights = syntaxHighlighting(
-  HighlightStyle.define([
-    { tag: tags.keyword, color: "var(--brand)", fontWeight: "bold" },
-    { tag: tags.string, color: "var(--sql-string)" },
-    { tag: tags.number, color: "var(--sql-number)" },
-    { tag: tags.comment, color: "var(--muted)", fontStyle: "italic" },
-  ]),
-);
+const highlights = syntaxHighlighting(sqlHighlighter);
 
 type EditorProps = {
   formatRef: React.MutableRefObject<(() => void) | null>;

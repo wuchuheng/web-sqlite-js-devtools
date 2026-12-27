@@ -7,6 +7,7 @@ import {
   FiTerminal,
 } from "react-icons/fi";
 import type { FileSnapshot } from "../../services/fileSnapshot";
+import { SqlText } from "../../utils/sqlHighlighter";
 import { cellText, pageSummary } from "../TablesTab/explorer";
 import { filterQuery, pageSize, schemaQuery } from "./previewSql";
 
@@ -177,7 +178,11 @@ export function SnapshotTables({
       </div>
       {view === "DDL" ? (
         <pre className="snapshot-scroll snapshot-ddl">
-          {table.sql || "No table definition available."}
+          {table.sql ? (
+            <SqlText sql={table.sql} />
+          ) : (
+            "No table definition available."
+          )}
         </pre>
       ) : error ? (
         <p role="alert" className="snapshot-status">

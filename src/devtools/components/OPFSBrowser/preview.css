@@ -311,7 +311,6 @@
 .snapshot-ddl {
   padding: 16px;
   font: 13px/1.75 var(--mono);
-  color: var(--brand);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { Highlight, themes } from "prism-react-renderer";
 import { FiCopy } from "react-icons/fi";
+import { SqlText } from "../../utils/sqlHighlighter";
 
 export const SchemaDDLView = ({ ddl }: { ddl: string }) => {
   const [status, setStatus] = useState("");
@@ -35,27 +35,9 @@ export const SchemaDDLView = ({ ddl }: { ddl: string }) => {
         <FiCopy /> Copy DDL
       </button>
       <span role="status">{status}</span>
-      <Highlight
-        theme={
-          chrome.devtools.panels?.themeName === "dark"
-            ? themes.vsDark
-            : themes.github
-        }
-        code={ddl || "-- No DDL available"}
-        language="sql"
-      >
-        {({ tokens, getLineProps, getTokenProps }) => (
-          <pre>
-            {tokens.map((line, i) => (
-              <div key={i} {...getLineProps({ line })}>
-                {line.map((token, key) => (
-                  <span key={key} {...getTokenProps({ token })} />
-                ))}
-              </div>
-            ))}
-          </pre>
-        )}
-      </Highlight>
+      <pre>
+        <SqlText sql={ddl || "-- No DDL available"} />
+      </pre>
     </div>
   );
 };

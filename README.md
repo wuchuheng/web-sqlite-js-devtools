@@ -1,4 +1,4 @@
-# Web SQLite DevTools · 2.0.0-beta.4
+# Web SQLite DevTools · 2.0.0-beta.5
 
 Inspect SQLite connections already open in a web page. Browse tables, run SQL on the live connection, follow activity and compare read-only copies of database versions in Chrome DevTools.
 
@@ -16,7 +16,7 @@ npm test
 npm run zip
 ```
 
-Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select `build/`. Alternatively, unzip `dist/web-sqlite-devtools-2.0.0-beta.4.zip` and load the extracted directory. Disable older copies of the extension during testing. Reload pages that were open before installation.
+Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select `build/`. Alternatively, unzip `dist/web-sqlite-devtools-2.0.0-beta.5.zip` and load the extracted directory. Disable older copies of the extension during testing. Reload pages that were open before installation.
 
 ### Launch Chromium from this checkout
 
@@ -26,7 +26,7 @@ After `npm ci`, run the launcher from the extension directory with Chromium inst
 ./start-chromuim.sh
 ```
 
-The script builds the extension if needed, loads `build/` in a separate Chromium profile and opens the Playground in practice mode. Pass a URL as the first argument to inspect a different app. If Chromium is already running with that profile, it may reuse the existing process. **Reload the extension** in `chrome://extensions`, then **close and reopen DevTools**. When the page relay is missing, opening the SQLite panel tries to reconnect once without refreshing the page. If the database is still missing, check site access and reload the inspected page. Check **Settings → About** for extension version `2.0.0-beta.4`.
+The script builds the extension if needed, loads `build/` in a separate Chromium profile and opens the Playground in practice mode. Pass a URL as the first argument to inspect a different app. If Chromium is already running with that profile, it may reuse the existing process. **Reload the extension** in `chrome://extensions`, then **close and reopen DevTools**. When the page relay is missing, opening the SQLite panel tries to reconnect once without refreshing the page. If the database is still missing, check site access and reload the inspected page. Check **Settings → About** for extension version `2.0.0-beta.5`.
 
 For live development, start `npm run dev` and load `build-dev/` as an unpacked extension. Keep Vite running for that copy. The launcher and ZIP use the standalone files in `build/`. Disable one copy before enabling the other.
 
@@ -101,6 +101,8 @@ The Playground uses `local-playback` for automatic playback and `local-demo` for
 ![OPFS shows the current data file and system metadata in the selected database directory](screenshots/beta-opfs.png)
 
 ![A read-only preview of a SQLite file opens over the database tree](screenshots/beta-preview.png)
+
+Choose **Tables → release → DDL** in the `metadata.sqlite3` preview to inspect the original table definition. Both the live panel and the preview highlight SQLite keywords, data types, literals and comments in [light](screenshots/beta-ddl.png) and [dark](screenshots/beta-ddl-dark.png) themes.
 
 ## Implementation notes
 

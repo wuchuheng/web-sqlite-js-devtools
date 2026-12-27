@@ -1,7 +1,7 @@
 {
   "name": "web-sqlite-devtools",
   "displayName": "Web Sqlite DevTools",
-  "version": "2.0.0-beta.4",
+  "version": "2.0.0-beta.5",
   "author": "",
   "description": "Chrome DevTools extension for debugging web-sqlite-js databases",
   "type": "module",
@@ -44,7 +44,6 @@
     "@tailwindcss/vite": "^4.1.8",
     "@types/react-syntax-highlighter": "^15.5.13",
     "clsx": "^2.1.1",
-    "prism-react-renderer": "^2.4.1",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "react-icons": "^5.5.0",

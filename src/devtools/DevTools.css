@@ -51,6 +51,9 @@
   color: var(--brand);
   font-weight: bold;
 }
+.sql-type {
+  color: light-dark(#285b96, #94c7fa);
+}
 .sql-string {
   color: var(--sql-string);
 }
@@ -249,7 +252,7 @@
 .db-open-tabs span,
 .db-current,
 .db-choice strong,
-.db-inventory section button span,
+.db-inventory section button > span,
 .db-inventory code {
   min-width: 0;
   overflow: hidden;
@@ -693,7 +696,7 @@
   border-top: 1px solid var(--line);
   gap: 8px;
 }
-.db-inventory section button span {
+.db-inventory section button > span {
   min-width: 30%;
   max-width: 62%;
   font-weight: 550;
