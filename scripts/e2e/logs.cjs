@@ -1,4 +1,5 @@
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
 
 module.exports = async ({
   page,
@@ -6,6 +7,7 @@ module.exports = async ({
   click,
   waitLabel,
   change,
+  download,
   tab,
   measure,
   shot,
@@ -28,6 +30,14 @@ module.exports = async ({
     );
   const search = (value) => change(".monitor-search input", value);
   const button = (name) => click(".monitor-bar button", name);
+  const exported = async () =>
+    JSON.parse(
+      fs.readFileSync(
+        await download("connection-log.json", () => button("Export JSON")),
+        "utf8",
+      ),
+    );
+  const limit = (n) => change('select[aria-label="Log retention"]', String(n));
   const first = "document.querySelector('.monitor-summary code')?.textContent";
   const mounted = async () => {
     const rows = await panel(
@@ -117,11 +127,38 @@ module.exports = async ({
   await count(1);
   await shot("logs-paused");
   assert.equal(await panel(first), "SELECT 1640 AS e2e_log_1640");
+  const paused = await exported();
+  assert.equal(paused.length, 1);
+  assert.equal(paused[0].message.sql, "SELECT 1640 AS e2e_log_1640");
   await button("Resume");
   await count(3);
   assert.equal(await panel(first), "SELECT 1642 AS e2e_log_1642");
   await search("");
   await count(500);
+  await measure("Log capacity and export", async () => {
+    await limit(1000);
+    await emit(1643, 1762);
+    await count(620, 620);
+    await search("e2e_log_15");
+    await count(100, 620);
+    const filtered = await exported();
+    assert.equal(filtered.length, 100);
+    assert(
+      filtered.every(
+        ({ message }, i) =>
+          message.sql === "SELECT " + (1599 - i) + " AS e2e_log_" + (1599 - i),
+      ),
+    );
+    await search("");
+    await limit(100);
+    await count(100, 100);
+    const reduced = await exported();
+    assert.equal(reduced.length, 100);
+    assert.equal(reduced.at(-1).message.sql, "SELECT 1663 AS e2e_log_1663");
+    await limit(500);
+    await count(100, 100);
+    return { exported: filtered.length, retained: reduced.length };
+  });
   await button("Clear");
   await count(0, 0);
   assert.equal(

@@ -14,6 +14,7 @@ export default [
       "build/**",
       "build-dev/**",
       "dist/**",
+      "package/e2e/**",
       "node_modules/**",
       "*.config.js",
       "*.config.ts",

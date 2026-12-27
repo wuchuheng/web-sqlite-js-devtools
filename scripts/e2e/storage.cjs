@@ -82,6 +82,27 @@ module.exports = async ({
   assert.deepEqual(await bench("SELECT * FROM e2e_totals"), [expected]);
   await shot("dev-migration");
 
+  await measure("Compare version schemas", async () => {
+    await click(".migrations button", "Compare schema");
+    const changed = (label) =>
+      waitLabel(
+        label + " table",
+        `document.querySelector('.schema-changes summary')?.textContent.includes('${label} table · e2e_totals')`,
+      );
+    await changed("Added");
+    await shot("migration-schema-diff");
+    assert.match(
+      await panel("document.querySelector('.schema-sides pre').textContent"),
+      /CREATE TABLE e2e_totals/,
+    );
+    await click(".schema-diff button", "Swap");
+    await changed("Removed");
+    await click(".schema-diff button", "Close comparison");
+    await active("0.0.1");
+    assert.deepEqual(await bench("SELECT * FROM e2e_totals"), [expected]);
+    return { versions: 2 };
+  });
+
   // Browsing an older version must not redirect Export to that file.
   await click(".migration-timeline button:last-child");
   await waitLabel(
@@ -127,17 +148,27 @@ module.exports = async ({
     "oversize file listed",
     "!!document.querySelector('.opfs-file[data-role=Current]')",
   );
-  await measure("opfs-oversize-rejection", async () => {
+  await measure("opfs-large-read-only", async () => {
     await click(".opfs-file button", "Preview 1.0.0.sqlite3");
     await waitLabel(
-      "32 MiB preview limit",
-      "document.querySelector('.snapshot-dialog [role=alert]')?.textContent.includes('32 MiB')",
+      "large preview",
+      "!!document.querySelector('.snapshot-dialog .snapshot-grid')",
     );
-    assert.equal(
-      await panel(
-        "!!document.querySelector('.snapshot-dialog .snapshot-grid')",
-      ),
-      false,
+    await click(".snapshot-tabs button", "Query");
+    await change(
+      ".snapshot-editor",
+      "SELECT label, (SELECT sum(length(data)) FROM chunks) AS bytes FROM events",
+    );
+    await click(".snapshot-run", "Run SQL");
+    await waitLabel(
+      "archive rows and blob size",
+      "document.querySelector('.snapshot-grid')?.textContent.includes('archive-only') && document.querySelector('.snapshot-grid')?.textContent.includes('33619968')",
+    );
+    await change(".snapshot-editor", "DELETE FROM events");
+    await click(".snapshot-run", "Run SQL");
+    await waitLabel(
+      "large file read only",
+      "document.querySelector('.snapshot-pane [role=alert]')?.textContent.includes('Read only')",
     );
     return { bytes };
   });

@@ -18,7 +18,9 @@ const report = {
     .update(fs.readdirSync(path.join(ext, "assets")).sort().join("\n"))
     .digest("hex"),
   trace: process.env.TRACE === "1",
-  library: require("../../node_modules/web-sqlite-js/package.json").version,
+  heapLimit: Number(process.env.HEAP_MIB || 0),
+  cpuRate: Number(process.env.CPU_RATE || 1),
+  library: require("./fixture.cjs").library,
   measurements: [],
   errors: [],
   console: [],
@@ -118,6 +120,9 @@ async function main() {
       viewport: null,
       args: [
         "--window-size=1320,1030",
+        ...(report.heapLimit
+          ? ["--js-flags=--max-old-space-size=" + report.heapLimit]
+          : []),
         "--enable-precise-memory-info",
         "--disable-extensions-except=" + ext,
         "--load-extension=" + ext,
@@ -131,6 +136,9 @@ async function main() {
       out,
       report,
     );
+    if (report.cpuRate > 1) {
+      await ui.throttle(report.cpuRate);
+    }
     ui.check = (ok, message) => {
       if (!ok) {
         report.errors.push(message);
@@ -160,7 +168,11 @@ async function main() {
         streamCompression: "gzip",
       });
     }
-    for (const name of ["tables", "query", "snapshot", "logs", "storage"]) {
+    const suites = ["tables", "query", "snapshot", "logs", "storage"];
+    if (process.argv.length > 2) {
+      suites.push("binary", "scale", "endurance", "deep-query");
+    }
+    for (const name of suites) {
       if (process.argv.length > 2 && !process.argv.slice(2).includes(name)) {
         continue;
       }

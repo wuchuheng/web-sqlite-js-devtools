@@ -1,4 +1,4 @@
-# Web SQLite DevTools · 2.0.0-beta.5
+# Web SQLite DevTools · 2.0.1
 
 Inspect SQLite connections already open in a web page. Browse tables, run SQL on the live connection, follow activity and compare read-only copies of database versions in Chrome DevTools.
 
@@ -16,7 +16,7 @@ npm test
 npm run zip
 ```
 
-Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select `build/`. Alternatively, unzip `dist/web-sqlite-devtools-2.0.0-beta.5.zip` and load the extracted directory. Disable older copies of the extension during testing. Reload pages that were open before installation.
+Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select `build/`. Alternatively, unzip `dist/web-sqlite-devtools-2.0.1.zip` and load the extracted directory. Disable older copies of the extension during testing. Reload pages that were open before installation.
 
 ### Launch Chromium from this checkout
 
@@ -26,7 +26,7 @@ After `npm ci`, run the launcher from the extension directory with Chromium inst
 ./start-chromuim.sh
 ```
 
-The script builds the extension if needed, loads `build/` in a separate Chromium profile and opens the Playground in practice mode. Pass a URL as the first argument to inspect a different app. If Chromium is already running with that profile, it may reuse the existing process. **Reload the extension** in `chrome://extensions`, then **close and reopen DevTools**. When the page relay is missing, opening the SQLite panel tries to reconnect once without refreshing the page. If the database is still missing, check site access and reload the inspected page. Check **Settings → About** for extension version `2.0.0-beta.5`.
+The script builds the extension if needed, loads `build/` in a separate Chromium profile and opens the Playground in practice mode. Pass a URL as the first argument to inspect a different app. If Chromium is already running with that profile, it may reuse the existing process. **Reload the extension** in `chrome://extensions`, then **close and reopen DevTools**. When the page relay is missing, opening the SQLite panel tries to reconnect once without refreshing the page. If the database is still missing, check site access and reload the inspected page. Check **Settings → About** for extension version `2.0.1`.
 
 For live development, start `npm run dev` and load `build-dev/` as an unpacked extension. Keep Vite running for that copy. The launcher and ZIP use the standalone files in `build/`. Disable one copy before enabling the other.
 
@@ -44,7 +44,27 @@ The [**Open databases** list](screenshots/beta-databases.png) shows each databas
 
 The console runs on the application's connection. **Writes change application data.** The local history keeps up to 50 successful queries per database filename in extension storage. Sites using the same filename can share history. Clear it before sharing a profile. Logs may also include parameter values.
 
-**Large results.** Tables reads one page at a time, with 50 rows by default and up to 500. Query shows 100 rows per page from at most 10,000 returned rows. When you see **Truncated**, Copy, CSV and JSON contain only the returned rows. Use **Export** for the complete active SQLite file. A read-only OPFS query stops at 1,000 rows or an estimated 8 MiB. Large grids and logs render a moving window of rows. Use the filters or SQL to find values outside the visible area.
+## Work with large results
+
+See the [native panel tests and measurements](scripts/e2e/2026-12-28-beta2.md) for the 100,000-row and 10-million-row cases.
+
+**Tables** requests 50 rows at a time by default, up to 500. Larger pages and wide tables mount only the visible region and a small buffer. Choose a column and operator to filter in SQLite. Exact comparisons can use an index. **Contains** searches text and can scan the table. **Refresh** discards the cached total. The tree and object list show up to 100 objects per category at once. Search covers every page.
+
+**Run SQL** executes once on the live connection. The panel shows up to 10,000 rows, 100 per page. With the 2.4.0-beta.2 library, an 8 MiB value budget can also truncate a live result. If the result says **Truncated**, copying and downloading include only that partial result. Avoid rerunning a write.
+
+With `web-sqlite-js` 2.4.0-beta.2 in the inspected app, three more controls are available.
+
+- **Stream rows** starts a new read-only snapshot of main for one statement. Scroll while rows arrive. The column order and values stay fixed even if the app changes. **Copy visible** includes the visible rows. CSV and JSON use the complete captured result after the last batch. The panel keeps encoded batches in temporary Blobs. The SQLite worker needs memory for a database copy. A row larger than 2 MiB requires selecting smaller fields.
+- **Explain** shows the SQLite query plan for a read-only statement. Look for `SEARCH` and the index name when checking a filter.
+- **Stop** asks SQLite to interrupt work. Wait for confirmation. Earlier commits can survive an interruption. Check the result before deciding whether to repeat a write.
+
+**Log** retains the latest 500 entries by default. Choose 100, 500, 1,000 or 5,000. Pause freezes the visible entries while the buffer continues to receive events. Export JSON saves matching entries in display order. Binary bindings above 1 KiB show their byte count. Treat logs and exports as sensitive.
+
+## Review a change
+
+In **Tables**, inspect indexes, constraints, triggers and foreign keys under **Schema**. Choose **Add row** or edit a value, then review the generated SQL and parameters before applying the change. Deleting also requires confirmation. A changed row or schema requires a new review. An ordinary table without a primary key supports inserts only. Views and rows with omitted BLOBs are read-only. The panel limits binary data to 4 MiB per page and 64 KiB per cell. Use **Export** to keep the original bytes.
+
+In **Migrations → Compare schema**, choose two versions to compare their stored DDL. Added, removed and changed objects include tables, indexes, triggers and views. Renames appear as a removal and an addition. Formatting changes can affect the comparison. The current migration and application data stay unchanged.
 
 ## Which library version does the page need?
 
@@ -57,7 +77,7 @@ The console runs on the application's connection. **Writes change application da
 | Duplicate column names, empty result headers and write metadata | Limited by object rows | Preserved               |
 | Version history, development releases and isolated seed preview | Unavailable            | Available               |
 
-The inspected app supplies the connection. The extension bundles `web-sqlite-js@2.4.0-beta.1` for its own offscreen log database. Installing the extension does not change your app's library. To test all features, install the [published package](https://www.npmjs.com/package/web-sqlite-js/v/2.4.0-beta.1) with `npm install --save-exact web-sqlite-js@2.4.0-beta.1` in a cross-origin isolated test app. Rebuild the app and reload the page.
+The inspected app supplies the connection. The extension bundles `web-sqlite-js@2.4.0-beta.1` for its own offscreen log database. Installing the extension does not change your app's library. To test the Playground feature set, install the [published package](https://www.npmjs.com/package/web-sqlite-js/v/2.4.0-beta.1) with `npm install --save-exact web-sqlite-js@2.4.0-beta.1` in a cross-origin isolated test app. Rebuild the app and reload the page.
 
 ![The beta SQL console displays a large integer, binary data, NULL and duplicate column names](screenshots/beta-console.png)
 
@@ -81,9 +101,9 @@ For changes, use the **Development tools** wrench in **Migrations**. These actio
 
 **OPFS** shows the selected database's directory in its own frame. **Current** marks the active file. **System** marks the metadata file that stores version history and locks. Click a filename or press **Enter** on it to preview the file. Use the left and right arrows on folders to collapse and expand them.
 
-A SQLite file up to **32 MiB** opens as a read-only, in-memory copy. Browse **Tables**, run a SELECT in **Query** and inspect this preview's queries in **Log**. Close and reopen the preview to read a newer copy. For a larger file, use **Download** to inspect it locally. Text and image previews have separate limits.
+An explicit SQLite preview copies one file in bounded chunks. Files above 32 MiB use random reads from the captured Blob. The full copy still takes time and browser storage. Browse **Tables**, run a SELECT in **Query** and inspect this preview's queries in **Log**. Close and reopen the preview to read a newer copy. Queries stop at 1,000 rows or 8 MiB. For a large binary value, select its length or download the original file. Text and image previews have separate limits.
 
-**Pause writes before downloading.** A download during a write may be incomplete. The header's **Export** saves the live database as `<name>-<version>.sqlite3`. The download button beside a file saves that individual file under its original name. Save the metadata and older versions separately if you need them.
+**Export** uses the library’s independent `db.export()` snapshot when available. Pause writes for physical file downloads and older libraries. The header's **Export** saves the live database as `<name>-<version>.sqlite3`. The download button beside a file saves that individual file under its original name. Save the metadata and older versions separately if you need them.
 
 **Storage changed in `web-sqlite-js@2.4.0-beta.1`.** Back up data before upgrading. The app opens a separate directory and may start with an empty database. Neither the library nor DevTools automatically migrates existing data.
 

@@ -329,6 +329,11 @@ async function openPanel(ctx, url, out, report) {
     shot: capture,
     download,
     cdp: browser,
+    throttle: async (rate) => {
+      for (const target of [cdp, frame]) {
+        await target.send("Emulation.setCPUThrottlingRate", { rate });
+      }
+    },
   };
 }
 module.exports = openPanel;

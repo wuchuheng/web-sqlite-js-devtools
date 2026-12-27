@@ -28,6 +28,24 @@ node scripts/e2e/opfs-control.cjs
 
 Each panel run prints its directory under `package/e2e/`. Inspect `report.json`, PNGs, downloads, and optionally `trace.json.gz` in the Chrome Performance panel. The trace records user timing marks for each measurement. Tracing adds overhead. Keep trace runs separate from benchmarks. Repeated JSON downloads use the same filename, with each verified before the next.
 
+The pinned dependency covers the legacy path. For the full feature suite, point the fixture at an extracted npm package with the new APIs, then run each command in a separate Chromium session. The [2.0.1 results](2026-12-28-beta2.md) record the package and run conditions.
+
+```sh
+export SQLITE_PACKAGE=/absolute/path/to/extracted/package
+node scripts/e2e/run.cjs tables query snapshot logs storage
+node scripts/e2e/run.cjs query
+node scripts/e2e/run.cjs binary
+node scripts/e2e/run.cjs scale
+node scripts/e2e/run.cjs deep-query
+HEAP_MIB=128 CPU_RATE=4 node scripts/e2e/run.cjs tables snapshot logs
+SOAK_MINUTES=1 node scripts/e2e/run.cjs endurance
+SOAK_ONLY=1 SOAK_MINUTES=480 node scripts/e2e/run.cjs endurance
+node scripts/e2e/opfs-control.cjs
+node scripts/e2e/opfs-recovery.cjs
+```
+
+The recovery test delays one flush in its own disposable database. It requires the 2.4.0-beta.2 library. The stand-alone soak commits a balanced transaction, verifies the sum, waits for the corresponding log entry and checks worker counts every 30 seconds. It reloads at the end. Keep this separate from the 100 reloads, 100,000 log queries and 1,000 connection cycles of the full endurance suite. The CPU setting applies to the DevTools target. The heap option sets V8 old space and does not limit total browser memory.
+
 ## What counts as a pass
 
 | Area                | Workload and assertions                                                                                                                                                                                                                                                                                                                                                    |
@@ -35,13 +53,15 @@ Each panel run prints its directory under `package/e2e/`. Inspect `report.json`,
 | Discovery           | Open `bench`, write 100,000 rows, reload and reopen without inserting. Check count and sum 15,000,150,000. Check simultaneous databases with the same table name, independent results and close events.                                                                                                                                                                    |
 | Tables              | Check every field on sampled pages, including page 200 of 200 at 500 rows per page, ascending and descending. Submit four filters, verify the last group's two pages, literal wildcard search, empty result and reset. Reach row 500, column 96 of a computed view.                                                                                                        |
 | Query               | Compare a direct app query with a console query without LIMIT. Check 9,999, 10,000 and 10,001 rows, warning text, all 10,000 JSON rows, page reset, duplicate names, Unicode, NULL, blob and signed 64-bit maximum. Scroll across a 96-column query and change pages.                                                                                                      |
-| OPFS                | Check a 1,000-row capped result from a 100,000-row view, middle and corner values, the 8 MiB limit, rejected DELETE, interruption of a 100,000 × 100,000 cross join, successful recovery, and opening an old preview log entry. Reject a 34,177,024-byte SQLite file and open metadata afterwards.                                                                         |
+| OPFS                | Check a 1,000-row capped result from a 100,000-row view, middle and corner values, the 8 MiB limit, rejected DELETE, interruption of a 100,000 × 100,000 cross join, successful recovery, and opening an old preview log entry. Read a 34,177,024-byte SQLite file by range, then open metadata.                                                                           |
 | Live logs           | Execute 640 sequential application queries. Confirm latest and earliest retained SQL, eviction at 500, expansion, scroll back, source and text filters, two arrivals while paused, resume and clear.                                                                                                                                                                       |
 | Versions and export | Preview a delete without changing the live data. Create a development version, verify the recorded migration and seed, select another history entry, then export the active SQLite file. Independently check the filename, `PRAGMA integrity_check`, row count, arithmetic and migration results with Node SQLite. Roll back and verify the second database stayed intact. |
 
 The fixed 1320 × 722 panel has regression limits for mounted content. Tables must mount at most 9,600 data cells for the wide page. Wide Query must mount fewer than 50 rows, OPFS at most 100, live Log at most 100 and preview Log fewer than 40. These project-specific limits allow overscan. Exceeding one records a failure and lets later scenarios finish. Incorrect values, missing actions or timeouts abort the run. Unexpected console errors, network failures and uncaught exceptions fail the run.
 
-## Measurements on 2026-12-28
+Additional checks with the new library include cancellation and recovery, query plans, full CSV and JSON from a captured sequence, checked row edits and migration schema comparisons. The scale suites exercise 10–100 MiB binary values, 50 open databases, 100 migrations, 1,000 tables, 1,000 columns and 10 million rows. The direct export control uses a separate SQLite implementation to read a File after the source changes and closes.
+
+## Earlier 2.0.0-beta.5 measurements on 2026-12-28
 
 Chromium 143.0.7499.4, Playwright 1.57.0, Linux on an i9-12900F, headless, no CPU throttling. The application used `web-sqlite-js@2.4.0-beta.1`. The baseline was the archived 2.0.0-beta.5 build from `98ce19a`. The candidate used the same manifest version. Their asset filename fingerprints start with `fffc7f9eac32` and `d8908ecb16ae` respectively.
 

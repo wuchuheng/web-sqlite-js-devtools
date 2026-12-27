@@ -48,10 +48,11 @@ module.exports = async ({
       "snapshot truncation",
       status + "?.startsWith('First 1000 rows')",
     );
-    assert.equal(
-      await panel(grid + ".querySelectorAll('thead th').length"),
-      97,
+    assert.equal(await panel(grid + ".getAttribute('aria-colcount')"), "96");
+    const mounted = await panel(
+      grid + ".querySelectorAll('thead th[aria-colindex]').length",
     );
+    assert(mounted > 0 && mounted < 32, "Snapshot column window");
     assert.equal(
       await panel(grid + ".querySelector('td[title]')?.textContent"),
       "1",
@@ -68,9 +69,10 @@ module.exports = async ({
         "visible snapshot ID " + id,
         `(()=>{
         const s=${scroll},b=s.getBoundingClientRect();
-        const row=s.querySelector('td:nth-child(2)[title="${id}"]')?.parentElement;
-        if(!row||row.lastChild.title!=="${id + 95}")return false;
-        const r=(${id === 1 ? "row.children[1]" : "row.lastChild"}).getBoundingClientRect();
+        const row=s.querySelector('tr[data-index="${id - 1}"]');
+        const cell=row?.querySelector('td[aria-colindex="${id === 1 ? 1 : 96}"]');
+        if(!cell||cell.title!=="${id === 1 ? 1 : id + 95}")return false;
+        const r=cell.getBoundingClientRect();
         return r.bottom>b.top&&r.top<b.bottom&&r.left<b.right&&r.right>b.left;
       })()`,
       );

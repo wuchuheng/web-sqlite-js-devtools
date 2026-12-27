@@ -1,9 +1,14 @@
 const fs = require("node:fs");
 const http = require("node:http");
 const assert = require("node:assert/strict");
+const path = require("node:path");
+const packageDir = path.resolve(
+  process.env.SQLITE_PACKAGE || "node_modules/web-sqlite-js",
+);
+const library = require(path.join(packageDir, "package.json")).version;
 
 function fixtureServer() {
-  const bundle = fs.readFileSync(require.resolve("web-sqlite-js"));
+  const bundle = fs.readFileSync(require.resolve(packageDir));
   return http.createServer((req, res) => {
     res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
     res.setHeader("Cross-Origin-Embedder-Policy", "require-corp");
@@ -54,4 +59,4 @@ async function createArchive(page) {
   return bytes;
 }
 
-module.exports = { fixtureServer, createBench, createArchive };
+module.exports = { fixtureServer, createBench, createArchive, library };
