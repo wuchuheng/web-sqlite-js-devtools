@@ -241,6 +241,7 @@ export function useRowEditor(
   };
   const locked = !!draft;
   const hasKey = schema?.columns.some((column) => column.pk);
+  const canEdit = writable && hasKey;
   const hint = !writable
     ? "Read only. Row changes require an ordinary table and transaction support."
     : !hasKey
@@ -248,11 +249,11 @@ export function useRowEditor(
       : "";
   return {
     locked,
+    canEdit,
     inserting: !!draft && !draft.original && !stale,
     editing: (row: Row) => draft?.original === row && !stale,
     edit: (row: Row, position: number) =>
-      writable
-      && hasKey
+      canEdit
       && (editableRow(schema.columns, row) ? (
         <button
           type="button"

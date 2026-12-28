@@ -166,6 +166,10 @@ function DataGrid({ name, ddl }: { name: string; ddl: string | null }) {
     cols.map((c) => c.type),
     true,
   );
+  const columnProps = (index: number) => ({
+    ...grid.column(index),
+    className: index === grid.columnIndices[0] ? "db-row-leading" : undefined,
+  });
   const editor = useRowEditor(
     target,
     name,
@@ -365,6 +369,7 @@ function DataGrid({ name, ddl }: { name: string; ddl: string | null }) {
                 <table
                   aria-label={"Rows of " + name}
                   className="db-grid"
+                  data-row-edit={editor.canEdit || undefined}
                   {...grid.table}
                 >
                   <thead>
@@ -377,7 +382,7 @@ function DataGrid({ name, ddl }: { name: string; ddl: string | null }) {
                         return (
                           <th
                             key={column}
-                            {...grid.column(i)}
+                            {...columnProps(i)}
                             style={{ width: grid.widths[i] }}
                             scope="col"
                             aria-sort={
@@ -411,7 +416,7 @@ function DataGrid({ name, ddl }: { name: string; ddl: string | null }) {
                       <tr className="db-new-row">
                         {grid.cellBefore}
                         {grid.columnIndices.map((j) => (
-                          <td key={j} {...grid.column(j)}>
+                          <td key={j} {...columnProps(j)}>
                             {editor.cell(cols[j])}
                           </td>
                         ))}
@@ -427,7 +432,7 @@ function DataGrid({ name, ddl }: { name: string; ddl: string | null }) {
                           const row = rows[i];
                           if (editor.editing(row)) {
                             return (
-                              <td key={column} {...grid.column(j)}>
+                              <td key={column} {...columnProps(j)}>
                                 {editor.cell(cols[j])}
                               </td>
                             );
@@ -439,9 +444,7 @@ function DataGrid({ name, ddl }: { name: string; ddl: string | null }) {
                             ? "BLOB · " + bytes + " B"
                             : cellText(value, true);
                           return (
-                            <td key={column} {...grid.column(j)}>
-                              {j === grid.columnIndices[0]
-                                && editor.edit(row, page * limit + i + 1)}
+                            <td key={column} {...columnProps(j)}>
                               {j === grid.columnIndices[0] && (
                                 <button
                                   type="button"
@@ -460,6 +463,8 @@ function DataGrid({ name, ddl }: { name: string; ddl: string | null }) {
                                   <FiCopy />
                                 </button>
                               )}
+                              {j === grid.columnIndices[0]
+                                && editor.edit(row, page * limit + i + 1)}
                               <button
                                 type="button"
                                 className="db-cell"

@@ -186,6 +186,32 @@ module.exports = async ({
         "events",
       ),
   });
+  const layout = await panel(`(() => {
+    const grid = document.querySelector('table[aria-label="Rows of events"]');
+    const row = grid.tBodies[0].rows[0];
+    const hit = selector => {
+      const button = row.querySelector(selector);
+      const {left, right, top, width, height} = button.getBoundingClientRect();
+      const center = document.elementFromPoint(left + width / 2, top + height / 2);
+      return {left, right, clickable: width > 0 && height > 0 && button.contains(center)};
+    };
+    const textLeft = button => {
+      const range = document.createRange();
+      range.selectNodeContents(button.firstChild);
+      return range.getBoundingClientRect().left;
+    };
+    return {
+      copy: hit('.db-copy-row'), edit: hit('.db-edit-row'), cell: hit('.db-cell'),
+      id: textLeft(row.querySelector('.db-cell')),
+      header: textLeft(grid.querySelector('th button[title="Sort by id"]')),
+    };
+  })()`);
+  const { copy, edit, cell, id, header } = layout;
+  const bounds = JSON.stringify(layout);
+  assert.ok(copy.clickable && edit.clickable && cell.clickable, bounds);
+  assert.ok(copy.right <= edit.left && edit.right <= cell.left, bounds);
+  assert.ok(id - edit.right >= 4, bounds);
+  assert.ok(Math.abs(header - id) <= 1, bounds);
   assert.equal(
     await panel(
       `Math.max(...Array.from(document.querySelectorAll('${size} option'), option => Number(option.value)))`,

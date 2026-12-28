@@ -14,25 +14,41 @@
 .db-data-actions .db-action + .db-action {
   margin-left: 0;
 }
-.db-data .db-cell:only-child {
-  padding-left: 10px;
+.db-grid {
+  --row-button: 24px;
+  --row-actions: var(--row-button);
 }
-.db-data .db-copy-row + .db-cell {
-  padding-left: 29px;
+.db-grid[data-row-edit] {
+  --row-actions: calc(2 * var(--row-button));
 }
+.db-grid .db-row-leading {
+  padding-left: var(--row-actions);
+}
+th.db-row-leading {
+  box-sizing: content-box;
+}
+.db-row-leading::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 calc(var(--row-actions) - 1px);
+  border-left: 1px solid var(--line);
+  pointer-events: none;
+}
+.db-copy-row,
 .db-edit-row {
   position: absolute;
-  inset: 0 auto 0 24px;
+  inset: 0 auto 0 0;
   display: grid;
   place-items: center;
-  width: 23px;
-  color: var(--brand);
+  width: var(--row-button);
+  color: var(--muted);
 }
-.db-edit-row:hover {
+.db-edit-row {
+  left: var(--row-button);
+}
+:is(.db-copy-row, .db-edit-row):is(:hover, :focus-visible) {
   background: var(--tint);
-}
-.db-data .db-edit-row ~ .db-cell {
-  padding-left: 51px;
+  color: var(--brand);
 }
 .db-edit-bar,
 .db-edit-hint {
@@ -73,7 +89,7 @@
 }
 .db-readonly {
   display: block;
-  padding: 8px;
+  padding: 8px 10px;
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;

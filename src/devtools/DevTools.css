@@ -885,9 +885,6 @@
   font-size: 10px;
   font-weight: 400;
 }
-.db-grid :is(th:first-child button, td:first-child .db-cell) {
-  padding-left: 29px;
-}
 .db-grid tbody tr:hover {
   background: var(--tint);
 }
@@ -913,21 +910,6 @@
 .db-cell[data-kind="blob"] {
   color: var(--brand);
   font-weight: 600;
-}
-.db-copy-row {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: 26px;
-  display: grid;
-  place-items: center;
-  color: var(--muted);
-  opacity: 0.55;
-}
-.db-copy-row:is(:hover, :focus-visible) {
-  opacity: 1;
-  color: var(--brand);
 }
 .db-empty-grid {
   color: var(--muted);
