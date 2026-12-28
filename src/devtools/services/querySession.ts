@@ -31,7 +31,7 @@ type Session = {
 };
 
 // Chrome injects just this function into the original document.
-async function inPage(
+export async function inPage(
   target: DatabaseTarget,
   request: Request,
 ): Promise<ServiceResponse<string>> {

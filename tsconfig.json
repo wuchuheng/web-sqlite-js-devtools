@@ -20,6 +20,6 @@
       "@/*": ["src/*"]
     }
   },
-  "include": ["src", "scripts/**/*.ts", "scripts/**/*.tsx"],
+  "include": ["src", "sdk/*.d.ts", "scripts/**/*.ts", "scripts/**/*.tsx"],
   "references": [{ "path": "./tsconfig.node.json" }]
 }

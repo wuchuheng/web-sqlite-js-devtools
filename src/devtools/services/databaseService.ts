@@ -194,7 +194,7 @@ type Results = {
 };
 
 // Chrome serializes this function without its surrounding module scope.
-async function inspectDatabase(
+export async function inspectDatabase(
   target: DatabaseTarget,
   encoded: string,
 ): Promise<ServiceResponse<string>> {
@@ -733,6 +733,174 @@ const outside = {
     "This operation is unavailable for the selected database file or directory.",
 };
 
+export async function listOpfsInPage(
+  pathArg: string,
+  activePath: string,
+  metadataPath: string,
+) {
+  try {
+    const ok = <T>(data: T) => ({ success: true as const, data });
+    const fail = (message: string) => ({
+      success: false as const,
+      error: message,
+    });
+
+    // Helper function to format file sizes
+    const formatFileSize = (bytes: number): string => {
+      if (bytes < 1024) {
+        return `${bytes} B`;
+      }
+      if (bytes < 1024 * 1024) {
+        return `${(bytes / 1024).toFixed(1)} KB`;
+      }
+      if (bytes < 1024 * 1024 * 1024) {
+        return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+      }
+      return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+    };
+
+    // Phase 1: Access OPFS root and navigate to path
+    if (typeof navigator === "undefined" || !navigator.storage) {
+      return fail("OPFS not supported in this browser");
+    }
+
+    const root = await navigator.storage.getDirectory();
+
+    let currentDir = root;
+    for (const segment of pathArg.split("/")) {
+      currentDir = await currentDir.getDirectoryHandle(segment);
+    }
+
+    // Helper function to detect file type (F-012)
+    const detectFileType = (filename: string): string | undefined => {
+      const ext = filename.toLowerCase();
+      if (
+        ext.endsWith(".sqlite")
+        || ext.endsWith(".db")
+        || ext.endsWith(".sqlite3")
+      ) {
+        return "SQLite Database";
+      }
+      if (ext.endsWith(".json")) {
+        return "JSON Data";
+      }
+      if (ext.endsWith(".txt") || ext.endsWith(".md")) {
+        return "Text File";
+      }
+      if (
+        ext.endsWith(".png")
+        || ext.endsWith(".jpg")
+        || ext.endsWith(".jpeg")
+        || ext.endsWith(".svg")
+      ) {
+        return "Image File";
+      }
+      // Use extension as type for unknown files
+      const dotIndex = ext.lastIndexOf(".");
+      return dotIndex >= 0 ? ext.slice(dotIndex + 1).toUpperCase() : undefined;
+    };
+
+    // Phase 2: List directory contents and filter
+    const entries: OpfsFileEntry[] = [];
+    const dataDirectory = activePath.slice(0, activePath.lastIndexOf("/"));
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    for await (const entry of (currentDir as any).values()) {
+      const entryName = entry.name;
+      const entryPath = `${pathArg}/${entryName}`;
+
+      // Get entry metadata
+      const kind = entry.kind;
+      let size = 0;
+      let lastModified: number | undefined = undefined;
+      let fileType: string | undefined = undefined;
+      let itemCount:
+        | {
+            files: number;
+            directories: number;
+          }
+        | undefined = undefined;
+
+      if (kind === "file") {
+        // Phase 2a: File metadata (F-012 enhanced)
+        try {
+          const file = await entry.getFile();
+          size = file.size;
+          lastModified = file.lastModified;
+          fileType = detectFileType(entryName);
+        } catch {
+          // File might be inaccessible, skip
+          continue;
+        }
+      } else {
+        // Phase 2b: Directory item counting (F-012 enhanced)
+        try {
+          const dirHandle = await currentDir.getDirectoryHandle(entryName, {
+            create: false,
+          });
+          let files = 0;
+          let directories = 0;
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          for await (const child of (dirHandle as any).values()) {
+            if (child.kind === "file") {
+              files++;
+            } else if (child.kind === "directory") {
+              directories++;
+            }
+          }
+          itemCount = { files, directories };
+        } catch {
+          // Cannot access directory contents, continue without item count
+        }
+      }
+
+      let purpose: OpfsFileEntry["purpose"];
+      if (kind === "file") {
+        if (entryPath === activePath) {
+          purpose = "Current data";
+        } else if (entryPath === metadataPath) {
+          purpose = "Version history";
+        } else if (
+          pathArg === dataDirectory
+          && entryName.endsWith(".dev.sqlite3")
+        ) {
+          purpose = "Development copy";
+        } else if (
+          pathArg === dataDirectory
+          && entryName.endsWith(".sqlite3")
+        ) {
+          purpose = "Data file";
+        }
+      }
+      entries.push({
+        name: entryName,
+        purpose,
+        path: entryPath,
+        type: kind === "file" ? ("file" as const) : ("directory" as const),
+        size,
+        sizeFormatted: formatFileSize(size),
+        lastModified,
+        fileType, // NEW: F-012
+        itemCount, // NEW: F-012
+      });
+    }
+
+    const rank = (entry: OpfsFileEntry) =>
+      entry.path === activePath || activePath.startsWith(entry.path + "/")
+        ? 0
+        : entry.path === metadataPath
+          ? 1
+          : 2;
+    entries.sort(
+      (a, b) =>
+        rank(a) - rank(b)
+        || a.name.localeCompare(b.name, undefined, { numeric: true }),
+    );
+    return ok(entries);
+  } catch (error) {
+    return { success: false as const, error: String(error) };
+  }
+}
+
 export const getOpfsFiles = async (
   scope: OpfsScope,
   path = scope.directory,
@@ -745,171 +913,7 @@ export const getOpfsFiles = async (
   }
   return inspectedWindowBridge.execute({
     options: { database: scope.target },
-    func: async (pathArg: string, activePath: string, metadataPath: string) => {
-      try {
-        const ok = <T>(data: T) => ({ success: true as const, data });
-        const fail = (message: string) => ({
-          success: false as const,
-          error: message,
-        });
-
-        // Helper function to format file sizes
-        const formatFileSize = (bytes: number): string => {
-          if (bytes < 1024) {
-            return `${bytes} B`;
-          }
-          if (bytes < 1024 * 1024) {
-            return `${(bytes / 1024).toFixed(1)} KB`;
-          }
-          if (bytes < 1024 * 1024 * 1024) {
-            return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-          }
-          return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
-        };
-
-        // Phase 1: Access OPFS root and navigate to path
-        if (typeof navigator === "undefined" || !navigator.storage) {
-          return fail("OPFS not supported in this browser");
-        }
-
-        const root = await navigator.storage.getDirectory();
-
-        let currentDir = root;
-        for (const segment of pathArg.split("/")) {
-          currentDir = await currentDir.getDirectoryHandle(segment);
-        }
-
-        // Helper function to detect file type (F-012)
-        const detectFileType = (filename: string): string | undefined => {
-          const ext = filename.toLowerCase();
-          if (
-            ext.endsWith(".sqlite")
-            || ext.endsWith(".db")
-            || ext.endsWith(".sqlite3")
-          ) {
-            return "SQLite Database";
-          }
-          if (ext.endsWith(".json")) {
-            return "JSON Data";
-          }
-          if (ext.endsWith(".txt") || ext.endsWith(".md")) {
-            return "Text File";
-          }
-          if (
-            ext.endsWith(".png")
-            || ext.endsWith(".jpg")
-            || ext.endsWith(".jpeg")
-            || ext.endsWith(".svg")
-          ) {
-            return "Image File";
-          }
-          // Use extension as type for unknown files
-          const dotIndex = ext.lastIndexOf(".");
-          return dotIndex >= 0
-            ? ext.slice(dotIndex + 1).toUpperCase()
-            : undefined;
-        };
-
-        // Phase 2: List directory contents and filter
-        const entries: OpfsFileEntry[] = [];
-        const dataDirectory = activePath.slice(0, activePath.lastIndexOf("/"));
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        for await (const entry of (currentDir as any).values()) {
-          const entryName = entry.name;
-          const entryPath = `${pathArg}/${entryName}`;
-
-          // Get entry metadata
-          const kind = entry.kind;
-          let size = 0;
-          let lastModified: number | undefined = undefined;
-          let fileType: string | undefined = undefined;
-          let itemCount:
-            | {
-                files: number;
-                directories: number;
-              }
-            | undefined = undefined;
-
-          if (kind === "file") {
-            // Phase 2a: File metadata (F-012 enhanced)
-            try {
-              const file = await entry.getFile();
-              size = file.size;
-              lastModified = file.lastModified;
-              fileType = detectFileType(entryName);
-            } catch {
-              // File might be inaccessible, skip
-              continue;
-            }
-          } else {
-            // Phase 2b: Directory item counting (F-012 enhanced)
-            try {
-              const dirHandle = await currentDir.getDirectoryHandle(entryName, {
-                create: false,
-              });
-              let files = 0;
-              let directories = 0;
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              for await (const child of (dirHandle as any).values()) {
-                if (child.kind === "file") {
-                  files++;
-                } else if (child.kind === "directory") {
-                  directories++;
-                }
-              }
-              itemCount = { files, directories };
-            } catch {
-              // Cannot access directory contents, continue without item count
-            }
-          }
-
-          let purpose: OpfsFileEntry["purpose"];
-          if (kind === "file") {
-            if (entryPath === activePath) {
-              purpose = "Current data";
-            } else if (entryPath === metadataPath) {
-              purpose = "Version history";
-            } else if (
-              pathArg === dataDirectory
-              && entryName.endsWith(".dev.sqlite3")
-            ) {
-              purpose = "Development copy";
-            } else if (
-              pathArg === dataDirectory
-              && entryName.endsWith(".sqlite3")
-            ) {
-              purpose = "Data file";
-            }
-          }
-          entries.push({
-            name: entryName,
-            purpose,
-            path: entryPath,
-            type: kind === "file" ? ("file" as const) : ("directory" as const),
-            size,
-            sizeFormatted: formatFileSize(size),
-            lastModified,
-            fileType, // NEW: F-012
-            itemCount, // NEW: F-012
-          });
-        }
-
-        const rank = (entry: OpfsFileEntry) =>
-          entry.path === activePath || activePath.startsWith(entry.path + "/")
-            ? 0
-            : entry.path === metadataPath
-              ? 1
-              : 2;
-        entries.sort(
-          (a, b) =>
-            rank(a) - rank(b)
-            || a.name.localeCompare(b.name, undefined, { numeric: true }),
-        );
-        return ok(entries);
-      } catch (error) {
-        return { success: false as const, error: String(error) };
-      }
-    },
+    func: listOpfsInPage,
     args: [
       path,
       `${scope.directory}/${scope.activeFile}`,
@@ -942,6 +946,62 @@ export async function exportCurrent(target: DatabaseTarget) {
   );
 }
 
+export async function saveFileInPage(
+  filePath: string,
+  target: DatabaseTarget,
+  exportName: string,
+) {
+  try {
+    const registry = window as unknown as Record<
+      symbol,
+      (name: string, id: string) => DBInterface | undefined
+    >;
+    const resolve = () =>
+      registry[Symbol.for("web-sqlite-devtools.resolve")]?.(
+        target.name,
+        target.instanceId,
+      );
+    const db = resolve();
+    if (!db) {
+      throw new Error("The selected connection closed.");
+    }
+    const segments = filePath.split("/");
+    const filename = segments.pop()!;
+    let file: File;
+    if (exportName && typeof db.export === "function") {
+      file = await db.export();
+      if (file.name !== exportName) {
+        throw new Error("The current migration changed. Export again.");
+      }
+    } else {
+      let dir = await navigator.storage.getDirectory();
+      for (const segment of segments) {
+        dir = await dir.getDirectoryHandle(segment);
+      }
+      file = await (await dir.getFileHandle(filename)).getFile();
+      if (exportName) {
+        const [main] = await db.query<{ file: string }>(
+          "SELECT file FROM pragma_database_list WHERE name='main'",
+        );
+        if (main?.file.replace(/^\//, "") !== filePath) {
+          throw new Error("The current migration changed. Export again.");
+        }
+      }
+    }
+    if (resolve() !== db) {
+      throw new Error("The selected connection changed.");
+    }
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(file);
+    link.download = exportName || filename;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    return { success: true, data: { filename: link.download } };
+  } catch (error) {
+    return { success: false, error: String(error) };
+  }
+}
+
 /** File URLs belong to the page origin. Trigger the download in that document. */
 async function saveFile(
   scope: OpfsScope,
@@ -953,63 +1013,56 @@ async function saveFile(
   }
   return inspectedWindowBridge.execute({
     options: { database: scope.target },
-    func: async (
-      filePath: string,
-      target: DatabaseTarget,
-      exportName: string,
-    ) => {
-      try {
-        const registry = window as unknown as Record<
-          symbol,
-          (name: string, id: string) => DBInterface | undefined
-        >;
-        const resolve = () =>
-          registry[Symbol.for("web-sqlite-devtools.resolve")]?.(
-            target.name,
-            target.instanceId,
-          );
-        const db = resolve();
-        if (!db) {
-          throw new Error("The selected connection closed.");
-        }
-        const segments = filePath.split("/");
-        const filename = segments.pop()!;
-        let file: File;
-        if (exportName && typeof db.export === "function") {
-          file = await db.export();
-          if (file.name !== exportName) {
-            throw new Error("The current migration changed. Export again.");
-          }
-        } else {
-          let dir = await navigator.storage.getDirectory();
-          for (const segment of segments) {
-            dir = await dir.getDirectoryHandle(segment);
-          }
-          file = await (await dir.getFileHandle(filename)).getFile();
-          if (exportName) {
-            const [main] = await db.query<{ file: string }>(
-              "SELECT file FROM pragma_database_list WHERE name='main'",
-            );
-            if (main?.file.replace(/^\//, "") !== filePath) {
-              throw new Error("The current migration changed. Export again.");
-            }
-          }
-        }
-        if (resolve() !== db) {
-          throw new Error("The selected connection changed.");
-        }
-        const link = document.createElement("a");
-        link.href = URL.createObjectURL(file);
-        link.download = exportName || filename;
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-        return { success: true, data: { filename: link.download } };
-      } catch (error) {
-        return { success: false, error: String(error) };
-      }
-    },
+    func: saveFileInPage,
     args: [path, scope.target, exportName],
   });
+}
+
+export async function deleteFileInPage(filePath: string) {
+  try {
+    const ok = <T>(data: T) => ({ success: true as const, data });
+    const fail = (message: string) => ({
+      success: false as const,
+      error: message,
+    });
+
+    // Phase 1: Validate and navigate to parent directory
+    if (typeof navigator === "undefined" || !navigator.storage) {
+      return fail("OPFS not supported in this browser");
+    }
+
+    const root = await navigator.storage.getDirectory();
+    const pathParts = filePath.split("/").filter(Boolean);
+
+    if (pathParts.length === 0) {
+      return fail("Invalid path: empty path");
+    }
+
+    // Navigate to parent directory (all but last segment)
+    let currentDir = root;
+    for (let i = 0; i < pathParts.length - 1; i++) {
+      try {
+        currentDir = await currentDir.getDirectoryHandle(pathParts[i], {
+          create: false,
+        });
+      } catch {
+        return fail(`Path not found: ${filePath}`);
+      }
+    }
+
+    // Phase 2: Delete file
+    const filename = pathParts[pathParts.length - 1];
+    try {
+      await currentDir.removeEntry(filename, { recursive: false });
+    } catch {
+      return fail(`File not found: ${filePath}`);
+    }
+
+    // Phase 3: Return success
+    return ok(undefined);
+  } catch (error) {
+    return { success: false as const, error: String(error) };
+  }
 }
 
 export const deleteOpfsFile = async (
@@ -1021,55 +1074,74 @@ export const deleteOpfsFile = async (
   }
   return inspectedWindowBridge.execute({
     options: { database: scope.target },
-    func: async (filePath: string) => {
-      try {
-        const ok = <T>(data: T) => ({ success: true as const, data });
-        const fail = (message: string) => ({
-          success: false as const,
-          error: message,
-        });
-
-        // Phase 1: Validate and navigate to parent directory
-        if (typeof navigator === "undefined" || !navigator.storage) {
-          return fail("OPFS not supported in this browser");
-        }
-
-        const root = await navigator.storage.getDirectory();
-        const pathParts = filePath.split("/").filter(Boolean);
-
-        if (pathParts.length === 0) {
-          return fail("Invalid path: empty path");
-        }
-
-        // Navigate to parent directory (all but last segment)
-        let currentDir = root;
-        for (let i = 0; i < pathParts.length - 1; i++) {
-          try {
-            currentDir = await currentDir.getDirectoryHandle(pathParts[i], {
-              create: false,
-            });
-          } catch {
-            return fail(`Path not found: ${filePath}`);
-          }
-        }
-
-        // Phase 2: Delete file
-        const filename = pathParts[pathParts.length - 1];
-        try {
-          await currentDir.removeEntry(filename, { recursive: false });
-        } catch {
-          return fail(`File not found: ${filePath}`);
-        }
-
-        // Phase 3: Return success
-        return ok(undefined);
-      } catch (error) {
-        return { success: false as const, error: String(error) };
-      }
-    },
+    func: deleteFileInPage,
     args: [path],
   });
 };
+
+export async function deleteDirectoryInPage(dirPath: string) {
+  try {
+    const ok = <T>(data: T) => ({ success: true as const, data });
+    const fail = (message: string) => ({
+      success: false as const,
+      error: message,
+    });
+
+    // Phase 1: Validate and navigate to parent directory
+    if (typeof navigator === "undefined" || !navigator.storage) {
+      return fail("OPFS not supported in this browser");
+    }
+
+    const root = await navigator.storage.getDirectory();
+    const pathParts = dirPath.split("/").filter(Boolean);
+
+    if (pathParts.length === 0) {
+      return fail("Invalid path: empty path");
+    }
+
+    // Navigate to parent directory (all but last segment)
+    let currentDir = root;
+    for (let i = 0; i < pathParts.length - 1; i++) {
+      try {
+        currentDir = await currentDir.getDirectoryHandle(pathParts[i], {
+          create: false,
+        });
+      } catch {
+        return fail(`Path not found: ${dirPath}`);
+      }
+    }
+
+    // Phase 2: Count items and delete
+    const dirname = pathParts[pathParts.length - 1];
+    let targetDir: FileSystemDirectoryHandle;
+    try {
+      targetDir = await currentDir.getDirectoryHandle(dirname, {
+        create: false,
+      });
+    } catch {
+      return fail(`Directory not found: ${dirPath}`);
+    }
+
+    // Count items before delete
+    let itemCount = 0;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    for await (const _ of (targetDir as any).values()) {
+      itemCount++;
+    }
+
+    // Delete recursively
+    try {
+      await currentDir.removeEntry(dirname, { recursive: true });
+    } catch {
+      return fail(`Failed to delete directory: ${dirPath}`);
+    }
+
+    // Phase 3: Return success with item count
+    return ok({ itemCount });
+  } catch (error) {
+    return { success: false as const, error: String(error) };
+  }
+}
 
 export const deleteOpfsDirectory = async (
   scope: OpfsScope,
@@ -1080,72 +1152,156 @@ export const deleteOpfsDirectory = async (
   }
   return inspectedWindowBridge.execute({
     options: { database: scope.target },
-    func: async (dirPath: string) => {
-      try {
-        const ok = <T>(data: T) => ({ success: true as const, data });
-        const fail = (message: string) => ({
-          success: false as const,
-          error: message,
-        });
-
-        // Phase 1: Validate and navigate to parent directory
-        if (typeof navigator === "undefined" || !navigator.storage) {
-          return fail("OPFS not supported in this browser");
-        }
-
-        const root = await navigator.storage.getDirectory();
-        const pathParts = dirPath.split("/").filter(Boolean);
-
-        if (pathParts.length === 0) {
-          return fail("Invalid path: empty path");
-        }
-
-        // Navigate to parent directory (all but last segment)
-        let currentDir = root;
-        for (let i = 0; i < pathParts.length - 1; i++) {
-          try {
-            currentDir = await currentDir.getDirectoryHandle(pathParts[i], {
-              create: false,
-            });
-          } catch {
-            return fail(`Path not found: ${dirPath}`);
-          }
-        }
-
-        // Phase 2: Count items and delete
-        const dirname = pathParts[pathParts.length - 1];
-        let targetDir: FileSystemDirectoryHandle;
-        try {
-          targetDir = await currentDir.getDirectoryHandle(dirname, {
-            create: false,
-          });
-        } catch {
-          return fail(`Directory not found: ${dirPath}`);
-        }
-
-        // Count items before delete
-        let itemCount = 0;
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        for await (const _ of (targetDir as any).values()) {
-          itemCount++;
-        }
-
-        // Delete recursively
-        try {
-          await currentDir.removeEntry(dirname, { recursive: true });
-        } catch {
-          return fail(`Failed to delete directory: ${dirPath}`);
-        }
-
-        // Phase 3: Return success with item count
-        return ok({ itemCount });
-      } catch (error) {
-        return { success: false as const, error: String(error) };
-      }
-    },
+    func: deleteDirectoryInPage,
     args: [path],
   });
 };
+
+export async function readFileInPage(filePath: string) {
+  try {
+    const ok = <T>(data: T) => ({ success: true as const, data });
+    const fail = (message: string) => ({
+      success: false as const,
+      error: message,
+    });
+
+    // 1. Validate and navigate to file
+    if (typeof navigator === "undefined" || !navigator.storage) {
+      return fail("OPFS not supported in this browser");
+    }
+
+    const root = await navigator.storage.getDirectory();
+    const pathParts = filePath.split("/").filter(Boolean);
+
+    if (pathParts.length === 0) {
+      return fail("Invalid path: empty path");
+    }
+
+    // Navigate to parent directory
+    let currentDir = root;
+    for (let i = 0; i < pathParts.length - 1; i++) {
+      try {
+        currentDir = await currentDir.getDirectoryHandle(pathParts[i], {
+          create: false,
+        });
+      } catch {
+        return fail(`Path not found: ${filePath}`);
+      }
+    }
+
+    // Get file handle
+    const filename = pathParts[pathParts.length - 1];
+    let fileHandle: FileSystemFileHandle;
+    try {
+      fileHandle = await currentDir.getFileHandle(filename, {
+        create: false,
+      });
+    } catch {
+      return fail(`File not found: ${filePath}`);
+    }
+
+    // 2. Get file and detect type
+    const file = await fileHandle.getFile();
+    const { size, lastModified, type: mimeType } = file;
+
+    // Helper function to detect file type based on MIME and extension
+    const detectFileType = (fileObj: File): "text" | "image" | "binary" => {
+      const { type: mime, name } = fileObj;
+
+      // Check MIME type first
+      if (mime.startsWith("image/")) {
+        return "image";
+      }
+      if (mime.startsWith("text/")) {
+        return "text";
+      }
+
+      // Fallback to extension detection
+      const ext = name.toLowerCase();
+      if (/\.(?:png|jpe?g|webp|gif|avif|bmp)$/i.test(name)) {
+        return "image";
+      }
+      const textExtensions = [
+        ".sql",
+        ".log",
+        ".txt",
+        ".md",
+        ".csv",
+        ".xml",
+        ".json",
+        ".yaml",
+        ".yml",
+      ];
+
+      if (textExtensions.some((extension) => ext.endsWith(extension))) {
+        return "text";
+      }
+
+      return "binary";
+    };
+
+    const fileType = detectFileType(file);
+
+    // Enforce file size limits
+    const ONE_MB = 1024 * 1024;
+    const TEN_MB = 10 * ONE_MB;
+    const FIVE_MB = 5 * ONE_MB;
+
+    if (fileType === "text" && size > TEN_MB) {
+      return fail(
+        `File too large for preview: ${Math.round(size / ONE_MB)} MB (limit: 10 MB)`,
+      );
+    }
+
+    if (fileType === "image" && size > FIVE_MB) {
+      return fail(
+        `Image too large for preview: ${Math.round(size / ONE_MB)} MB (limit: 5 MB)`,
+      );
+    }
+
+    // 3. Read content based on type
+    let content: string;
+    let warning: string | undefined;
+
+    if (fileType === "text") {
+      // Read text content
+      try {
+        content = await file.text();
+        // Add warning for large text files
+        if (size > ONE_MB) {
+          warning = `Large file (${Math.round(size / ONE_MB)} MB)`;
+        }
+      } catch (encodingError) {
+        return fail(`Failed to read file content: ${String(encodingError)}`);
+      }
+    } else if (fileType === "image") {
+      // Chrome scripting results cannot transfer Blob objects.
+      content = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(file);
+      });
+    } else {
+      // Binary previews show only metadata, regardless of database size.
+      content = "";
+    }
+
+    // Return response with content and metadata
+    return ok({
+      type: fileType,
+      content,
+      metadata: {
+        size,
+        lastModified,
+        mimeType,
+        ...(warning ? { warning } : {}),
+      },
+    });
+  } catch (error) {
+    return { success: false as const, error: String(error) };
+  }
+}
 
 export const getFileContent = async (
   scope: OpfsScope,
@@ -1166,153 +1322,7 @@ export const getFileContent = async (
   }
   return inspectedWindowBridge.execute({
     options: { database: scope.target },
-    func: async (filePath: string) => {
-      try {
-        const ok = <T>(data: T) => ({ success: true as const, data });
-        const fail = (message: string) => ({
-          success: false as const,
-          error: message,
-        });
-
-        // 1. Validate and navigate to file
-        if (typeof navigator === "undefined" || !navigator.storage) {
-          return fail("OPFS not supported in this browser");
-        }
-
-        const root = await navigator.storage.getDirectory();
-        const pathParts = filePath.split("/").filter(Boolean);
-
-        if (pathParts.length === 0) {
-          return fail("Invalid path: empty path");
-        }
-
-        // Navigate to parent directory
-        let currentDir = root;
-        for (let i = 0; i < pathParts.length - 1; i++) {
-          try {
-            currentDir = await currentDir.getDirectoryHandle(pathParts[i], {
-              create: false,
-            });
-          } catch {
-            return fail(`Path not found: ${filePath}`);
-          }
-        }
-
-        // Get file handle
-        const filename = pathParts[pathParts.length - 1];
-        let fileHandle: FileSystemFileHandle;
-        try {
-          fileHandle = await currentDir.getFileHandle(filename, {
-            create: false,
-          });
-        } catch {
-          return fail(`File not found: ${filePath}`);
-        }
-
-        // 2. Get file and detect type
-        const file = await fileHandle.getFile();
-        const { size, lastModified, type: mimeType } = file;
-
-        // Helper function to detect file type based on MIME and extension
-        const detectFileType = (fileObj: File): "text" | "image" | "binary" => {
-          const { type: mime, name } = fileObj;
-
-          // Check MIME type first
-          if (mime.startsWith("image/")) {
-            return "image";
-          }
-          if (mime.startsWith("text/")) {
-            return "text";
-          }
-
-          // Fallback to extension detection
-          const ext = name.toLowerCase();
-          if (/\.(?:png|jpe?g|webp|gif|avif|bmp)$/i.test(name)) {
-            return "image";
-          }
-          const textExtensions = [
-            ".sql",
-            ".log",
-            ".txt",
-            ".md",
-            ".csv",
-            ".xml",
-            ".json",
-            ".yaml",
-            ".yml",
-          ];
-
-          if (textExtensions.some((extension) => ext.endsWith(extension))) {
-            return "text";
-          }
-
-          return "binary";
-        };
-
-        const fileType = detectFileType(file);
-
-        // Enforce file size limits
-        const ONE_MB = 1024 * 1024;
-        const TEN_MB = 10 * ONE_MB;
-        const FIVE_MB = 5 * ONE_MB;
-
-        if (fileType === "text" && size > TEN_MB) {
-          return fail(
-            `File too large for preview: ${Math.round(size / ONE_MB)} MB (limit: 10 MB)`,
-          );
-        }
-
-        if (fileType === "image" && size > FIVE_MB) {
-          return fail(
-            `Image too large for preview: ${Math.round(size / ONE_MB)} MB (limit: 5 MB)`,
-          );
-        }
-
-        // 3. Read content based on type
-        let content: string;
-        let warning: string | undefined;
-
-        if (fileType === "text") {
-          // Read text content
-          try {
-            content = await file.text();
-            // Add warning for large text files
-            if (size > ONE_MB) {
-              warning = `Large file (${Math.round(size / ONE_MB)} MB)`;
-            }
-          } catch (encodingError) {
-            return fail(
-              `Failed to read file content: ${String(encodingError)}`,
-            );
-          }
-        } else if (fileType === "image") {
-          // Chrome scripting results cannot transfer Blob objects.
-          content = await new Promise<string>((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(String(reader.result));
-            reader.onerror = () => reject(reader.error);
-            reader.readAsDataURL(file);
-          });
-        } else {
-          // Binary previews show only metadata, regardless of database size.
-          content = "";
-        }
-
-        // Return response with content and metadata
-        return ok({
-          type: fileType,
-          content,
-          metadata: {
-            size,
-            lastModified,
-            mimeType,
-            ...(warning ? { warning } : {}),
-          },
-        });
-      } catch (error) {
-        return { success: false as const, error: String(error) };
-      }
-    },
+    func: readFileInPage,
     args: [path],
   });
 };

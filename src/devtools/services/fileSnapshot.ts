@@ -92,7 +92,7 @@ type ReadOptions = {
 };
 
 // A later getFile() might refer to different bytes. Hold one File until the last range.
-async function capture(
+export async function capture(
   path: string,
   id: string,
   offset: number,

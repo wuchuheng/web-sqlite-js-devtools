@@ -8,11 +8,8 @@ import {
   type ReactNode,
 } from "react";
 import { useMatch } from "react-router-dom";
-import {
-  subscribeToTab,
-  type DatabaseTarget,
-  type TabState,
-} from "@/shared/messages";
+import { inspectedWindowBridge } from "../bridge/inspectedWindow";
+import { type DatabaseTarget, type TabState } from "@/shared/messages";
 import {
   receiveLog,
   selectTarget,
@@ -47,19 +44,7 @@ export const DatabaseProvider = ({ children }: { children: ReactNode }) => {
   useLayoutEffect(() => () => selectTarget(undefined), []);
 
   useEffect(() => {
-    const tabId = chrome.devtools.inspectedWindow.tabId;
-    if (!Number.isInteger(tabId) || tabId <= 0) {
-      setState({
-        tabId,
-        status: "error",
-        error: "The inspected tab is unavailable.",
-        docs: [],
-        databases: [],
-      });
-      return undefined;
-    }
-    return subscribeToTab(
-      tabId,
+    return inspectedWindowBridge.subscribe(
       (next) => {
         // Invalidate pending work immediately, even if React batches a detach and reconnect.
         if (!next.databases.some((db) => databaseId(db) === activeId.current)) {

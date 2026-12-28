@@ -17,10 +17,15 @@ export const AboutTab = () => {
   return (
     <>
       <div className="db-about-intro">
-        <img src="/img/logo.svg" width="48" height="48" alt="" />
+        <img src="./img/logo.svg" width="48" height="48" alt="" />
         <div>
           <h3>Web SQLite DevTools</h3>
-          <div>Version {manifest.version_name || manifest.version}</div>
+          <div>
+            Version{" "}
+            {import.meta.env.SQLITE_SDK
+              || manifest.version_name
+              || manifest.version}
+          </div>
         </div>
       </div>
       <p>

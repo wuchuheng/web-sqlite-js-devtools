@@ -175,8 +175,14 @@ async function openPanel(ctx, url, out, report) {
     "extension",
     new URL(worker.url()).host,
   );
-  // The docked DevTools target handles input for its extension iframe.
-  const top = viewHeight - (await panel("innerHeight"));
+  return panelTools({ ctx, page, cdp, dev, frame, out, report });
+}
+
+async function panelTools({ ctx, page, cdp, dev, frame, out, report }) {
+  // The DevTools target handles input for its extension iframe.
+  const panel = frame.evaluate;
+  const top =
+    (await dev.evaluate("innerHeight")) - (await panel("innerHeight"));
   function hit(selector, label) {
     const el = Array.from(document.querySelectorAll(selector)).find(
       (node) =>
@@ -337,3 +343,6 @@ async function openPanel(ctx, url, out, report) {
   };
 }
 module.exports = openPanel;
+module.exports.attach = attach;
+module.exports.until = until;
+module.exports.panelTools = panelTools;

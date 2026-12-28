@@ -17,7 +17,7 @@ export const OpenedDBList = () => {
   return (
     <div className="db-welcome">
       <div>
-        <img width="40" height="40" src="/img/logo.svg" alt="" />
+        <img width="40" height="40" src="./img/logo.svg" alt="" />
         <h1 role="status">{title}</h1>
         {state && <DatabaseList databases={state.databases} />}
         {state && (

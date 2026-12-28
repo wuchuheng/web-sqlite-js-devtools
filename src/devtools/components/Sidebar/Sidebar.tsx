@@ -76,7 +76,8 @@ export const Sidebar = ({
       >
         <div className="db-title">
           <Link to="/openedDB">
-            <img width="26" height="26" alt="" src="/img/logo.svg" /> Web SQLite
+            <img width="26" height="26" alt="" src="./img/logo.svg" /> Web
+            SQLite
           </Link>
           {toggle(true)}
         </div>

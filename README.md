@@ -4,6 +4,8 @@ Inspect SQLite connections already open in a web page. Browse tables, run SQL on
 
 ![The SQLite panel with a database tree and rows in the users table](screenshots/beta-tables.png)
 
+For **web pages**, load the standalone extension below. For **your own MV3 extension**, use the [offscreen SDK](sdk/README.md). The `lazy-chrome-extension-template` already includes `web-sqlite-js-devtools@2.0.1` in its default development build and hot reload workflow. Use `npm run build:release` in the template to create a ZIP without the panel.
+
 ## Load the extension
 
 Use Node.js 22.20 or newer and npm. The tests use Node's built-in SQLite module.
@@ -34,7 +36,7 @@ For live development, start `npm run dev` and load `build-dev/` as an unpacked e
 
 The [**Open databases** list](screenshots/beta-databases.png) shows each database's creation time, current migration and active file size when available. The size excludes older copies and metadata. A single database opens automatically on first connection.
 
-1. On the [Web SQLite Playground](https://web-sqlite-js.wuchuheng.com/#playground), choose **Try it live**. If you see **Replay demo**, you are already in practice mode. In Chrome DevTools, open **SQLite** and select `local-demo`. The header shows **Current migration**, initially `0.0.0`. The footer reports the page's `web-sqlite-js` version, `2.4.0-beta.1`, and SQLite runtime.
+1. On the [Web SQLite Playground](https://web-sqlite-js.wuchuheng.com/#playground), choose **Try it live**. If you see **Replay demo**, you are already in practice mode. In Chrome DevTools, open **SQLite** and select `local-demo`. The header shows **Current migration** (initially `0.0.0`), the **web-sqlite-js** library version and the **SQLite** engine version for the selected connection. **Settings → About** shows the extension version.
 2. In **Tables**, choose **users**. Inspect its columns in **Schema** or its definition in **DDL**. Expand several databases in the sidebar and use **Find objects** to search their objects. Press **Ctrl+B** to collapse the sidebar. A narrow panel has database and object pickers at the top.
 3. Open **Query** and enter `SELECT id, username, email FROM users ORDER BY id`. Use [**Format**](screenshots/beta-format.png) to indent the selected SQL or the full script. Undo the change with **Ctrl+Z** or **⌘+Z**. Press **Ctrl+Enter** or **⌘+Enter** to run the editor text or the selected SQL. Use **Copy**, **CSV** or **JSON** on a result.
 4. Click **Run SQL** on the page to insert Sam. In the panel, open [**Log**](screenshots/beta-log.png) to find the highlighted INSERT. Expand the row to inspect the full SQL and any bound values. Filter by migration version, source, duration or errors. **Open in editor** selects the statement without running it. Review parameters before executing it.
@@ -50,9 +52,9 @@ See the [native panel tests and measurements](scripts/e2e/2026-12-28-beta2.md) f
 
 **Tables** requests 50 rows at a time by default, up to 500. Larger pages and wide tables mount only the visible region and a small buffer. Choose a column and operator to filter in SQLite. Exact comparisons can use an index. **Contains** searches text and can scan the table. **Refresh** discards the cached total. The tree and object list show up to 100 objects per category at once. Search covers every page.
 
-**Run SQL** executes once on the live connection. The panel shows up to 10,000 rows, 100 per page. With the 2.4.0-beta.2 library, an 8 MiB value budget can also truncate a live result. If the result says **Truncated**, copying and downloading include only that partial result. Avoid rerunning a write.
+**Run SQL** executes once on the live connection. The panel shows up to 10,000 rows, 100 per page. With `web-sqlite-js@2.6.0`, an 8 MiB value budget can also truncate a live result. If the result says **Truncated**, copying and downloading include only that partial result. Avoid rerunning a write.
 
-With `web-sqlite-js` 2.4.0-beta.2 in the inspected app, three more controls are available.
+The panel checks the selected connection for cursor and cancellation support. With `web-sqlite-js@2.6.0` in the inspected app, three more controls are available.
 
 - **Stream rows** starts a new read-only snapshot of main for one statement. Scroll while rows arrive. The column order and values stay fixed even if the app changes. **Copy visible** includes the visible rows. CSV and JSON use the complete captured result after the last batch. The panel keeps encoded batches in temporary Blobs. The SQLite worker needs memory for a database copy. A row larger than 2 MiB requires selecting smaller fields.
 - **Explain** shows the SQLite query plan for a read-only statement. Look for `SEARCH` and the index name when checking a filter.
@@ -68,18 +70,27 @@ In **Migrations → Compare schema**, choose two versions to compare their store
 
 ## Which library version does the page need?
 
-| Feature                                                         | 2.3.1                  | 2.4.0-beta.1 Playground |
-| --------------------------------------------------------------- | ---------------------- | ----------------------- |
-| Discover open databases and watch connections close             | Yes                    | Yes                     |
-| Inspect tables, views, indexes and triggers                     | Yes                    | Yes                     |
-| Run SQL, export results and follow logs                         | Yes                    | Yes                     |
-| Refresh data after app writes                                   | Manual                 | Automatic after commit  |
-| Duplicate column names, empty result headers and write metadata | Limited by object rows | Preserved               |
-| Version history, development releases and isolated seed preview | Unavailable            | Available               |
+The inspected app supplies the connection. These examples use [`web-sqlite-js@2.6.0`](https://www.npmjs.com/package/web-sqlite-js/v/2.6.0). In your web app, install the library, rebuild and reload the page.
 
-The inspected app supplies the connection. The extension bundles `web-sqlite-js@2.4.0-beta.1` for its own offscreen log database. Installing the extension does not change your app's library. To test the Playground feature set, install the [published package](https://www.npmjs.com/package/web-sqlite-js/v/2.4.0-beta.1) with `npm install --save-exact web-sqlite-js@2.4.0-beta.1` in a cross-origin isolated test app. Rebuild the app and reload the page.
+```sh
+npm install web-sqlite-js
+```
 
-![The beta SQL console displays a large integer, binary data, NULL and duplicate column names](screenshots/beta-console.png)
+Serve the app in a secure, cross-origin isolated context. Open a database with `openDB` and leave it open while inspecting the page. The standalone extension discovers open connections in accessible HTTP(S) frames. The panel header shows the selected connection's library version when available. Installing DevTools leaves your app's dependencies unchanged.
+
+| Feature                                                         | 2.3.1                  | 2.4.0-beta.1  | 2.6.0                |
+| --------------------------------------------------------------- | ---------------------- | ------------- | -------------------- |
+| Discover open databases and watch connections close             | Yes                    | Yes           | Yes                  |
+| Browse objects, run SQL, export results and follow logs         | Yes                    | Yes           | Yes                  |
+| Refresh data after app writes                                   | Manual                 | After commit  | After commit         |
+| Duplicate column names, empty result headers and write metadata | Limited by object rows | Preserved     | Preserved            |
+| Version history, development releases and isolated seed preview | Unavailable            | Available     | Available            |
+| Stream rows, Explain and Stop                                   | Unavailable            | Unavailable   | Available            |
+| Header **Export**                                               | Physical file          | Physical file | Independent snapshot |
+
+The standalone extension built from this checkout uses `web-sqlite-js@2.6.0` for its own offscreen log database. The published SDK `web-sqlite-js-devtools@2.0.1` uses its host's connection. On older connections, its migration tools may still suggest installing `2.4.0-beta.1`. Use the current library in a test copy of your app and [check the storage layout](#inspect-and-download-files) before upgrading.
+
+![The SQL console displays a large integer, binary data, NULL and duplicate column names](screenshots/beta-console.png)
 
 ## Inspect and test migrations
 
@@ -103,9 +114,16 @@ For changes, use the **Development tools** wrench in **Migrations**. These actio
 
 An explicit SQLite preview copies one file in bounded chunks. Files above 32 MiB use random reads from the captured Blob. The full copy still takes time and browser storage. Browse **Tables**, run a SELECT in **Query** and inspect this preview's queries in **Log**. Close and reopen the preview to read a newer copy. Queries stop at 1,000 rows or 8 MiB. For a large binary value, select its length or download the original file. Text and image previews have separate limits.
 
-**Export** uses the library’s independent `db.export()` snapshot when available. Pause writes for physical file downloads and older libraries. The header's **Export** saves the live database as `<name>-<version>.sqlite3`. The download button beside a file saves that individual file under its original name. Save the metadata and older versions separately if you need them.
+The header's **Export** saves the active main database as `<name>-<version>.sqlite3`. It uses the library's independent `db.export()` snapshot when available. The download button beside an OPFS entry saves the physical file under its original name. **Pause writes for physical file downloads**, including header exports on older libraries without `db.export()`. Save metadata and historical versions separately if you need them.
 
-**Storage changed in `web-sqlite-js@2.4.0-beta.1`.** Back up data before upgrading. The app opens a separate directory and may start with an empty database. Neither the library nor DevTools automatically migrates existing data.
+In application code, `web-sqlite-js@2.6.0` offers two ways to save the active main database. Call either method after the transaction finishes.
+
+- `const file = await db.export()` returns a standalone `File` for your code to read, stream or store.
+- Call `await db.download()` from a click handler to request a snapshot download. The promise resolves after dispatch. The browser controls the eventual save and may block the request.
+
+Both methods accept an optional `{ signal }` for cancellation during capture. Neither requires DevTools.
+
+**Upgrading from the old flat layout** (2.3.1 or 2.4.0-beta.0) requires a backup. Version 2.4.0-beta.1 introduced the nested layout used by 2.6.0. The app opens a separate directory and may start with an empty database. Neither the library nor DevTools automatically migrates the old files.
 
 On the Playground, open **OPFS** after choosing **Try it live**. You should see the following files in a fresh profile.
 
@@ -125,6 +143,10 @@ The Playground uses `local-playback` for automatic playback and `local-demo` for
 ![A read-only preview of a SQLite file opens over the database tree](screenshots/beta-preview.png)
 
 Choose **Tables → release → DDL** in the `metadata.sqlite3` preview to inspect the original table definition. Both the live panel and the preview highlight SQLite keywords, data types, literals and comments in [light](screenshots/beta-ddl.png) and [dark](screenshots/beta-ddl-dark.png) themes.
+
+## Publish the offscreen SDK
+
+Run `npm run pack:sdk` to inspect the tarball locally. Run `npm run package:publish` to lint, test, typecheck, build and publish only `web-sqlite-js-devtools` from `sdk/`. The npm version comes from `sdk/package.json`. The standalone extension uses the separate `npm run zip` workflow.
 
 ## Implementation notes
 

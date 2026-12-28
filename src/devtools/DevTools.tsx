@@ -26,6 +26,10 @@ import {
 import { databaseId } from "./utils/databaseNames";
 import "./DevTools.css";
 
+const themeKey = import.meta.env.SQLITE_SDK
+  ? "web-sqlite-devtools:theme"
+  : "panel-theme";
+
 const DevToolsContent = () => {
   const { state } = useDatabases();
   const navigate = useNavigate();
@@ -34,11 +38,11 @@ const DevToolsContent = () => {
   const [collapsed, setCollapsed] = useState(false);
   const [dark, setDark] = useState(
     () =>
-      (localStorage.getItem("panel-theme") ?? chrome.devtools.panels.themeName)
+      (localStorage.getItem(themeKey) ?? chrome.devtools.panels.themeName)
       === "dark",
   );
   const onThemeToggle = () => {
-    localStorage.setItem("panel-theme", dark ? "light" : "dark");
+    localStorage.setItem(themeKey, dark ? "light" : "dark");
     setDark(!dark);
   };
   const queryExecuteRef = useRef<(() => void) | null>(null);

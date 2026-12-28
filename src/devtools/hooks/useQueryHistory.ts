@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 /**
- * Query history entry stored in chrome.storage.local
+ * A query recorded by the panel.
  */
 export interface QueryHistoryEntry {
   /** SQL query string */
@@ -42,8 +42,27 @@ const QUERY_HISTORY_KEY = "query_history";
  */
 type QueryHistoryStorage = Record<string, QueryHistoryEntry[]>;
 
+// Keep SQL out of the host extension's storage, even when it has storage permission.
+let sessionHistory: QueryHistoryStorage = {};
+
+async function readHistory(): Promise<QueryHistoryStorage> {
+  if (import.meta.env.SQLITE_SDK) {
+    return sessionHistory;
+  }
+  const result = await chrome.storage.local.get(QUERY_HISTORY_KEY);
+  return result[QUERY_HISTORY_KEY] || {};
+}
+
+async function writeHistory(storage: QueryHistoryStorage) {
+  if (import.meta.env.SQLITE_SDK) {
+    sessionHistory = storage;
+    return;
+  }
+  await chrome.storage.local.set({ [QUERY_HISTORY_KEY]: storage });
+}
+
 /**
- * 1. Get existing history from chrome.storage.local
+ * 1. Load history for this panel
  * 2. Parse and return history array for specific database
  * 3. Return empty array if no history exists
  *
@@ -51,8 +70,7 @@ type QueryHistoryStorage = Record<string, QueryHistoryEntry[]>;
  * @returns Promise<QueryHistoryEntry[]> - Sorted newest first
  */
 async function getHistoryForDb(dbname: string): Promise<QueryHistoryEntry[]> {
-  const result = await chrome.storage.local.get(QUERY_HISTORY_KEY);
-  const storage: QueryHistoryStorage = result[QUERY_HISTORY_KEY] || {};
+  const storage = await readHistory();
   return storage[dbname] || [];
 }
 
@@ -62,7 +80,7 @@ async function getHistoryForDb(dbname: string): Promise<QueryHistoryEntry[]> {
  * 3. If duplicate, increment executionCount and move to top
  * 4. Otherwise, prepend new entry with count=1
  * 5. Enforce 50 entry limit (slice from end)
- * 6. Persist updated storage to chrome.storage.local
+ * 6. Save the updated history
  *
  * @param entry - Query history entry to save
  * @returns Promise<void>
@@ -70,8 +88,7 @@ async function getHistoryForDb(dbname: string): Promise<QueryHistoryEntry[]> {
 async function saveHistoryEntry(entry: QueryHistoryEntry): Promise<void> {
   const { sql, dbname, timestamp } = entry;
 
-  const result = await chrome.storage.local.get(QUERY_HISTORY_KEY);
-  const storage: QueryHistoryStorage = result[QUERY_HISTORY_KEY] || {};
+  const storage = await readHistory();
   const existing = storage[dbname] || [];
 
   // 2. Check for consecutive duplicate (last entry)
@@ -86,12 +103,7 @@ async function saveHistoryEntry(entry: QueryHistoryEntry): Promise<void> {
 
     const updatedHistory = [updated, ...existing.slice(1)];
 
-    await chrome.storage.local.set({
-      [QUERY_HISTORY_KEY]: {
-        ...storage,
-        [dbname]: updatedHistory,
-      },
-    });
+    await writeHistory({ ...storage, [dbname]: updatedHistory });
     return;
   }
 
@@ -103,18 +115,13 @@ async function saveHistoryEntry(entry: QueryHistoryEntry): Promise<void> {
 
   // 6. Persist to storage
 
-  await chrome.storage.local.set({
-    [QUERY_HISTORY_KEY]: {
-      ...storage,
-      [dbname]: limitedHistory,
-    },
-  });
+  await writeHistory({ ...storage, [dbname]: limitedHistory });
 }
 
 /**
  * 1. Get existing history for database
  * 2. Filter out entry with matching timestamp
- * 3. Persist filtered array to chrome.storage.local
+ * 3. Save the filtered history
  *
  * @param dbname - Database name
  * @param timestamp - Entry timestamp (unique key)
@@ -130,8 +137,7 @@ async function removeHistoryEntry(
   const filtered = existing.filter((entry) => entry.timestamp !== timestamp);
 
   // 3. Persist to storage
-  const result = await chrome.storage.local.get(QUERY_HISTORY_KEY);
-  const storage: QueryHistoryStorage = result[QUERY_HISTORY_KEY] || {};
+  const storage = await readHistory();
 
   if (filtered.length === 0) {
     // Remove database key if empty
@@ -140,30 +146,25 @@ async function removeHistoryEntry(
     storage[_dbname] = filtered;
   }
 
-  await chrome.storage.local.set({
-    [QUERY_HISTORY_KEY]: storage,
-  });
+  await writeHistory(storage);
 }
 
 /**
  * 1. Get existing storage from chrome.storage.local
  * 2. Delete database key from storage
- * 3. Persist updated storage
+ * 3. Save the updated history
  *
  * @param dbname - Database name to clear
  * @returns Promise<void>
  */
 async function clearHistoryForDb(dbname: string): Promise<void> {
-  const result = await chrome.storage.local.get(QUERY_HISTORY_KEY);
-  const storage: QueryHistoryStorage = result[QUERY_HISTORY_KEY] || {};
+  const storage = await readHistory();
 
   // 2. Delete database key
   delete storage[dbname];
 
-  // 3. Persist updated storage
-  await chrome.storage.local.set({
-    [QUERY_HISTORY_KEY]: storage,
-  });
+  // 3. Save the updated history
+  await writeHistory(storage);
 }
 
 /**
@@ -198,7 +199,7 @@ export function formatRelativeTime(isoTimestamp: string): string {
  *
  * @remarks
  * - Loads history for specific database on mount
- * - Saves queries to chrome.storage.local
+ * - Saves queries to the selected history store
  * - Listens for storage changes (multi-panel sync)
  * - Auto-loads history when database changes
  *
@@ -309,6 +310,9 @@ export const useQueryHistory = (dbname: string): UseQueryHistoryResult => {
    * Listen for storage changes from other panels
    */
   useEffect(() => {
+    if (import.meta.env.SQLITE_SDK) {
+      return undefined;
+    }
     const listener = (
       changes: { [key: string]: chrome.storage.StorageChange },
       areaName: string,

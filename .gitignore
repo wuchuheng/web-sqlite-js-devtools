@@ -9,6 +9,7 @@
 # production
 /build
 /build-dev
+/sdk/dist
 /package
 
 # misc

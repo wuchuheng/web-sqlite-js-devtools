@@ -29,7 +29,7 @@ function encode(value: SqlValue) {
 
 // This function runs in the inspected document. One failed guard throws inside
 // the transaction, including a trigger that ignores the requested operation.
-async function mutate(
+export async function mutate(
   target: DatabaseTarget,
   change: Omit<Change, "params"> & { params: ReturnType<typeof encode>[] },
 ) {

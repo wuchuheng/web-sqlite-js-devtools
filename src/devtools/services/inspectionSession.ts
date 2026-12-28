@@ -9,7 +9,9 @@ export type SessionLog = LogEntryMessage & {
 const empty: SessionLog[] = [];
 let migration: string | undefined;
 export const logLimits = [100, 500, 1000, 5000] as const;
-const preference = "panel-log-limit";
+const preference = import.meta.env?.SQLITE_SDK
+  ? "web-sqlite-devtools:log-limit"
+  : "panel-log-limit";
 function readLimit() {
   try {
     const saved = Number(window.localStorage.getItem(preference));
