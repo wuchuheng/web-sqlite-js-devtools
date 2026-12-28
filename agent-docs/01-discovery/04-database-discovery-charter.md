@@ -125,3 +125,11 @@ The native SQLite DevTools panel ran with the unpacked ZIP and the packaged libr
 [Observer checks](../../scripts/check-discovery.ts) cover subscription cleanup and legacy handoff. [Selection checks](../../scripts/panel-selection.test.ts) and [service tests](../../src/devtools/services/databaseService.test.ts) verify stale replies, log routing and command rejection for the old instance.
 
 The browser run covered reload, back and forward navigation, including a successful query on the restored connection. Browser shutdown during a write was outside this run. The Query tab's existing result placeholder and export UI remain outside this discovery change.
+
+## Database list motion
+
+The sidebar tree and the Open databases chooser use the same short motion. Expand the space for a new instance while fading in with a small horizontal offset. On close, fade the entry and its expanded tree away together while closing the gap. Keep surviving rows keyed by document and instance so focus, expansion and selection survive changes elsewhere. Use the same spacing, colors and timing range as sidebar expansion.
+
+### Review and acceptance
+
+Discovery, counts, routing and the native compact selector must reflect the live list immediately. Keep a departing row only for presentation. Make it inert, remove it from the accessibility tree and disable new inspection requests. Never reuse an exiting row for a same-name replacement. Keep the last exit visible through the transition to the empty state. Honor reduced motion and clean up even when an animation is canceled. Check both lists in the native panel, including a selected sibling, rapid changes and the last close.

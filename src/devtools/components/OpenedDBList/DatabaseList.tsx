@@ -1,5 +1,5 @@
 import type { DatabaseTarget } from "@/shared/messages";
-import { databaseId } from "../../utils/databaseNames";
+import { DatabaseRows } from "../Shared/DatabaseRows";
 import { DatabaseCard } from "./DatabaseCard";
 
 export const DatabaseList = ({
@@ -8,8 +8,10 @@ export const DatabaseList = ({
   databases: DatabaseTarget[];
 }) => (
   <nav aria-label="Open databases" className="db-choices">
-    {databases.map((database) => (
-      <DatabaseCard key={databaseId(database)} database={database} />
-    ))}
+    <DatabaseRows databases={databases}>
+      {(database, _index, leaving) => (
+        <DatabaseCard database={database} leaving={leaving} />
+      )}
+    </DatabaseRows>
   </nav>
 );

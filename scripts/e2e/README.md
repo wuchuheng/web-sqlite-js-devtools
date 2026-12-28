@@ -15,6 +15,7 @@ The runner opens a temporary Chromium profile, serves the pinned npm library on 
 ```sh
 # Run selected suites on an existing production build
 node scripts/e2e/run.cjs tables query snapshot logs storage
+node scripts/e2e/run.cjs database-motion
 
 # Compare another unpacked extension
 EXT=/absolute/path/to/unpacked node scripts/e2e/run.cjs
@@ -25,6 +26,8 @@ TRACE=1 node scripts/e2e/run.cjs
 # Repeat large-file creation in ten clean profiles without extensions
 node scripts/e2e/opfs-control.cjs
 ```
+
+The `database-motion` suite opens and closes a second database, checks both lists with and without reduced motion, then holds the final exit halfway through and reopens the same name. It checks the live count, row height, opacity, selection and cleanup of the old instance.
 
 Each panel run prints its directory under `package/e2e/`. Inspect `report.json`, PNGs, downloads, and optionally `trace.json.gz` in the Chrome Performance panel. The trace records user timing marks for each measurement. Tracing adds overhead. Keep trace runs separate from benchmarks. Repeated JSON downloads use the same filename, with each verified before the next.
 

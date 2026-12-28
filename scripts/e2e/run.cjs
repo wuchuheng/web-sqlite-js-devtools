@@ -170,7 +170,13 @@ async function main() {
     }
     const suites = ["tables", "query", "snapshot", "logs", "storage"];
     if (process.argv.length > 2) {
-      suites.push("binary", "scale", "endurance", "deep-query");
+      suites.push(
+        "binary",
+        "scale",
+        "endurance",
+        "deep-query",
+        "database-motion",
+      );
     }
     for (const name of suites) {
       if (process.argv.length > 2 && !process.argv.slice(2).includes(name)) {

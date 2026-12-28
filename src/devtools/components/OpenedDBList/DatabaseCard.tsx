@@ -12,7 +12,13 @@ import { formatFileSize } from "../../utils/formatFileSize";
 import { CreatedAt, useCreationTimes } from "../CreatedAt";
 import { objectPath } from "../TablesTab/explorer";
 
-export const DatabaseCard = ({ database }: { database: DatabaseTarget }) => {
+export const DatabaseCard = ({
+  database,
+  leaving,
+}: {
+  database: DatabaseTarget;
+  leaving: boolean;
+}) => {
   const id = databaseId(database);
   const label = databaseLabel(database);
   const details = useId();
@@ -20,8 +26,11 @@ export const DatabaseCard = ({ database }: { database: DatabaseTarget }) => {
     () => getDatabaseSummary(database),
     [id],
     null,
+    { enabled: !leaving },
   );
-  const times = useCreationTimes(data && { ...data, target: database });
+  const times = useCreationTimes(
+    !leaving && data ? { ...data, target: database } : null,
+  );
   return (
     <Link
       className="db-choice"

@@ -19,17 +19,22 @@ export const OpenedDBList = () => {
       <div>
         <img width="40" height="40" src="/img/logo.svg" alt="" />
         <h1 role="status">{title}</h1>
-        {state
-          && (state.databases.length ? (
-            <DatabaseList databases={state.databases} />
-          ) : (
-            <p>
-              {state.error
-                || (failed
-                  ? "Reload the inspected page if the connection does not return."
-                  : "Databases appear here as the page opens them.")}
-            </p>
-          ))}
+        {state && <DatabaseList databases={state.databases} />}
+        {state && (
+          <div
+            className="db-empty-motion"
+            aria-hidden={!!state.databases.length || undefined}
+          >
+            <div>
+              <p>
+                {state.error
+                  || (failed
+                    ? "Reload the inspected page if the connection does not return."
+                    : "Databases appear here as the page opens them.")}
+              </p>
+            </div>
+          </div>
+        )}
         {failed && (
           <button type="button" className="db-action" onClick={retry}>
             Retry

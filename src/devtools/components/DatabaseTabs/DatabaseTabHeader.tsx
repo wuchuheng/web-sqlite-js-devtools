@@ -166,7 +166,7 @@ function Session({ targetId }: { targetId: string }) {
       <div className="db-viewport">
         {target || editing ? (
           <Outlet key={targetId} />
-        ) : state?.databases.length ? (
+        ) : state?.databases.length || state?.status === "ready" ? (
           <OpenedDBList />
         ) : null}
       </div>

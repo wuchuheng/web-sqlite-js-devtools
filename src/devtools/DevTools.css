@@ -610,8 +610,54 @@
 .db-welcome .db-action {
   margin-top: 10px;
 }
-.db-choices {
+.db-choices:has(> :not([aria-hidden])) {
   padding-top: 10px;
+}
+.db-row-motion,
+.db-empty-motion {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+.db-row-motion > div,
+.db-empty-motion > div {
+  min-width: 0;
+  min-height: 0;
+  overflow: clip;
+  display: flow-root;
+}
+.db-row-motion[aria-hidden],
+.db-empty-motion[aria-hidden] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .db-row-motion[aria-hidden],
+  .db-empty-motion[aria-hidden] {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .db-choices {
+    transition: padding-top 170ms ease;
+  }
+  .db-row-motion,
+  .db-empty-motion {
+    transition:
+      grid-template-rows 180ms ease,
+      opacity 180ms ease-out,
+      transform 180ms ease-out;
+  }
+  .db-row-motion[aria-hidden] {
+    transform: translateX(-5px);
+    transition-duration: 150ms;
+  }
+  @starting-style {
+    .db-row-motion {
+      grid-template-rows: 0fr;
+      opacity: 0;
+      transform: translateX(-5px);
+    }
+  }
 }
 .db-choice {
   padding: 12px 8px;

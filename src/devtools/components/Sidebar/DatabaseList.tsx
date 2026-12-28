@@ -6,6 +6,7 @@ import { useDatabases } from "../../contexts/DatabaseRefreshContext";
 import { useInspectedWindowRequest } from "../../hooks/useInspectedWindowRequest";
 import { getDatabaseOverview } from "../../services/databaseService";
 import { databaseId, databaseLabel } from "../../utils/databaseNames";
+import { DatabaseRows } from "../Shared/DatabaseRows";
 import { useExplorer } from "../TablesTab/ExplorerContext";
 import { objectPath } from "../TablesTab/explorer";
 import { ObjectTree } from "./ObjectTree";
@@ -20,12 +21,14 @@ interface DatabaseBranchProps extends DatabaseListProps {
   db: DatabaseTarget;
   active: boolean;
   initiallyOpen: boolean;
+  leaving: boolean;
 }
 
 function DatabaseBranch({
   db,
   active,
   initiallyOpen,
+  leaving,
   search,
   manual,
 }: DatabaseBranchProps) {
@@ -40,6 +43,7 @@ function DatabaseBranch({
     () => getDatabaseOverview(db, expanded),
     [id, expanded, active, active ? explorer.revision : manual],
     null,
+    { enabled: !leaving },
   );
   useEffect(() => {
     if (active) {
@@ -130,19 +134,26 @@ export const DatabaseList = ({ search, manual }: DatabaseListProps) => {
   const { state, target } = useDatabases();
   return (
     <nav className="db-list" aria-label="Database tree">
-      {state?.databases.map((db, index) => (
-        <DatabaseBranch
-          key={databaseId(db)}
-          db={db}
-          active={db === target}
-          initiallyOpen={index < 2}
-          search={search}
-          manual={manual}
-        />
-      ))}
-      {state?.status === "ready" && (
-        <div className="db-tree-hint">No open databases</div>
-      )}
+      <DatabaseRows databases={state?.databases}>
+        {(db, index, leaving) => (
+          <DatabaseBranch
+            db={db}
+            leaving={leaving}
+            active={db === target}
+            initiallyOpen={index < 2}
+            search={search}
+            manual={manual}
+          />
+        )}
+      </DatabaseRows>
+      <div
+        className="db-empty-motion"
+        aria-hidden={state?.status !== "ready" || undefined}
+      >
+        <div>
+          <div className="db-tree-hint">No open databases</div>
+        </div>
+      </div>
       {state?.status === "absent" && (
         <div className="db-tree-hint">Waiting for Web SQLite</div>
       )}
