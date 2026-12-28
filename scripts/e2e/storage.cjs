@@ -26,6 +26,24 @@ module.exports = async ({
       "document.querySelector('.db-masthead strong')?.title==="
         + JSON.stringify(name),
     );
+    const { version, libraryVersion, sqliteVersion } = await page.evaluate(
+      (key) => window.sqlite[key].devTool.getInfo(),
+      name,
+    );
+    const expectedVersions = [version, libraryVersion, sqliteVersion];
+    await waitLabel(
+      name + " header versions " + expectedVersions.join(", "),
+      `(() => {
+        const selectors = [".db-migration code", ".db-runtime [data-version=library]", ".db-runtime [data-version=sqlite]"];
+        return ${JSON.stringify(expectedVersions)}.every((value, i) => {
+          const el = document.querySelector(".db-masthead " + selectors[i]);
+          if (!el?.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return false;
+          const rect = el.getBoundingClientRect();
+          return el.textContent === value && rect.width > 0 && rect.height > 0 &&
+            rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight;
+        });
+      })()`,
+    );
   };
   const active = (version) =>
     waitLabel(

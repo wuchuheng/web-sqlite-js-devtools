@@ -419,7 +419,7 @@
 .db-masthead,
 .db-migration,
 .db-masthead button,
-.db-status {
+.db-runtime {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -449,7 +449,9 @@
   box-shadow: 0 0 0 3px var(--tint);
   margin: 0 12px 1px 2px;
 }
-.db-migration {
+.db-migration,
+.db-runtime {
+  flex: none;
   min-width: 0;
   padding-left: 16px;
   border-left: 1px solid var(--line);
@@ -491,23 +493,36 @@
 .db-masthead button:focus-visible {
   outline-color: var(--surface);
 }
-.db-status {
-  flex: none;
-  justify-content: space-between;
-  border-top: 1px solid var(--line);
-  background: var(--paper);
-  color: var(--muted);
-  padding: 5px 14px;
-  min-height: 28px;
-  font-size: 11px;
+.db-runtime {
+  gap: 16px;
+}
+.db-runtime code {
+  font: 600 12px var(--mono);
+  color: var(--ink);
+  margin-left: 3px;
 }
 .db-session {
   container-type: inline-size;
 }
-@container (max-width:540px) {
+@container (max-width: 810px) {
+  .db-masthead {
+    flex-wrap: wrap;
+    row-gap: 3px;
+  }
+  .db-runtime {
+    order: 1;
+    flex-basis: 100%;
+    flex-wrap: wrap;
+    gap: 2px 16px;
+    margin-left: 0;
+    padding-left: 0;
+    border-left: 0;
+  }
+}
+@container (max-width: 600px) {
   .db-masthead {
     padding-inline: 9px;
-    gap: 5px;
+    column-gap: 5px;
     min-height: 40px;
   }
   .db-masthead strong {
@@ -518,14 +533,16 @@
     margin-left: 0;
     gap: 4px;
   }
-  .db-migration > span:first-child {
-    display: none;
-  }
   .db-masthead button {
     padding-inline: 8px;
   }
 }
-@container (max-width:370px) {
+@container (max-width: 480px) {
+  .db-migration > span:first-child {
+    display: none;
+  }
+}
+@container (max-width: 370px) {
   .db-masthead strong::before {
     display: none;
   }
@@ -536,16 +553,12 @@
   .db-migration code {
     font-size: 11px;
   }
-  .db-status {
-    font-size: 10px;
-    padding-inline: 6px;
+  .db-runtime,
+  .db-runtime code {
+    font-size: 11px;
   }
+  .db-storage,
   .db-masthead button svg {
-    display: none;
-  }
-}
-@media (max-height: 370px) {
-  .db-status {
     display: none;
   }
 }

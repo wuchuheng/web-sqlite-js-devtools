@@ -74,6 +74,8 @@ function Session({ targetId }: { targetId: string }) {
     { enabled: !!target },
   );
   const current = info.error ? null : info.data;
+  const missingVersion =
+    current || info.unsupported || info.error ? "Unavailable" : "…";
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState("");
   useEffect(() => {
@@ -111,7 +113,9 @@ function Session({ targetId }: { targetId: string }) {
               <span>Current migration</span>
               {current ? (
                 <>
-                  <code>{current.version}</code>
+                  <code title={`Current migration · ${current.version}`}>
+                    {current.version}
+                  </code>
                   <b data-mode={current.mode}>
                     {current.mode === "dev"
                       ? "Dev"
@@ -121,10 +125,23 @@ function Session({ targetId }: { targetId: string }) {
                   </b>
                 </>
               ) : (
-                <span>
-                  {info.unsupported || info.error ? "Unavailable" : "…"}
-                </span>
+                <span>{missingVersion}</span>
               )}
+            </div>
+            <div className="db-runtime">
+              <span title="Library used by this connection">
+                web-sqlite-js{" "}
+                <code data-version="library">
+                  {current?.libraryVersion ?? missingVersion}
+                </code>
+              </span>
+              <span title="SQLite engine used by this connection">
+                SQLite{" "}
+                <code data-version="sqlite">
+                  {current?.sqliteVersion ?? missingVersion}
+                </code>
+                <span className="db-storage"> · OPFS</span>
+              </span>
             </div>
             <button
               type="button"
@@ -170,12 +187,6 @@ function Session({ targetId }: { targetId: string }) {
           <OpenedDBList />
         ) : null}
       </div>
-      {target && current && (
-        <footer className="db-status">
-          <span>web-sqlite-js {current.libraryVersion}</span>
-          <span>SQLite {current.sqliteVersion} · OPFS</span>
-        </footer>
-      )}
     </section>
   );
 }
