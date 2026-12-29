@@ -7,7 +7,11 @@ import {
   activeVersion,
   getDatabaseSummary,
 } from "../../services/databaseService";
-import { databaseId, databaseLabel } from "../../utils/databaseNames";
+import {
+  databaseId,
+  databaseLabel,
+  databaseTooltip,
+} from "../../utils/databaseNames";
 import { formatFileSize } from "../../utils/formatFileSize";
 import { CreatedAt, useCreationTimes } from "../CreatedAt";
 import { objectPath } from "../TablesTab/explorer";
@@ -41,7 +45,7 @@ export const DatabaseCard = ({
       <FiDatabase aria-hidden="true" />
       <div id={details}>
         <div className="db-choice-name">
-          <strong title={label}>{label}</strong>
+          <strong title={databaseTooltip(database)}>{label}</strong>
           {data && (
             <code title={`Current migration · ${data.activeFile}`}>
               {activeVersion(data.activeFile)}

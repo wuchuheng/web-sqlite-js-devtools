@@ -5,7 +5,12 @@ import type { DatabaseTarget } from "@/shared/messages";
 import { useDatabases } from "../../contexts/DatabaseRefreshContext";
 import { useInspectedWindowRequest } from "../../hooks/useInspectedWindowRequest";
 import { getDatabaseOverview } from "../../services/databaseService";
-import { databaseId, databaseLabel } from "../../utils/databaseNames";
+import {
+  databaseId,
+  databaseLabel,
+  databaseName,
+  databaseTooltip,
+} from "../../utils/databaseNames";
 import { DatabaseRows } from "../Shared/DatabaseRows";
 import { useExplorer } from "../TablesTab/ExplorerContext";
 import { objectPath } from "../TablesTab/explorer";
@@ -77,7 +82,8 @@ function DatabaseBranch({
         </button>
         <Link
           to={objectPath(id)}
-          title={label}
+          title={databaseTooltip(db)}
+          aria-label={label}
           aria-current={active ? "true" : undefined}
           onClick={(event) => {
             if (active) {
@@ -87,8 +93,9 @@ function DatabaseBranch({
           }}
         >
           <FiDatabase />
-          <span>{label}</span>
+          <span>{databaseName(db)}</span>
           <code title={overview.error ?? version}>{version}</code>
+          {db.source && <small>{db.source}</small>}
         </Link>
       </div>
       <div

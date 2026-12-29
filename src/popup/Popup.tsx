@@ -1,6 +1,10 @@
 import { useState, useEffect } from "react";
 import { subscribeToTab, type TabState } from "../shared/messages";
-import { databaseId, databaseLabel } from "../devtools/utils/databaseNames";
+import {
+  databaseId,
+  databaseLabel,
+  databaseTooltip,
+} from "../devtools/utils/databaseNames";
 import "./Popup.css";
 
 export const Popup = () => {
@@ -49,7 +53,7 @@ export const Popup = () => {
       {!!count && (
         <ul>
           {state?.databases.map((db) => (
-            <li key={databaseId(db)} title={databaseLabel(db)}>
+            <li key={databaseId(db)} title={databaseTooltip(db)}>
               {databaseLabel(db)}
             </li>
           ))}

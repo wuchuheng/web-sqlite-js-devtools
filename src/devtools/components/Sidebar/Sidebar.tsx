@@ -8,7 +8,11 @@ import {
   FiSidebar,
 } from "react-icons/fi";
 import { useDatabases } from "../../contexts/DatabaseRefreshContext";
-import { databaseId, databaseLabel } from "../../utils/databaseNames";
+import {
+  databaseId,
+  databaseLabel,
+  databaseTooltip,
+} from "../../utils/databaseNames";
 import { useExplorer } from "../TablesTab/ExplorerContext";
 import { objectKey, objectPath } from "../TablesTab/explorer";
 import { ResizeHandle } from "../Shared";
@@ -161,6 +165,7 @@ export const Sidebar = ({
         </Link>
         <select
           aria-label="Database"
+          title={target && databaseTooltip(target)}
           value={target ? databaseId(target) : ""}
           onChange={(e) =>
             navigate(e.target.value ? objectPath(e.target.value) : "/openedDB")
@@ -168,7 +173,11 @@ export const Sidebar = ({
         >
           <option value="">Databases</option>
           {state?.databases.map((db) => (
-            <option key={databaseId(db)} value={databaseId(db)}>
+            <option
+              key={databaseId(db)}
+              value={databaseId(db)}
+              title={databaseTooltip(db)}
+            >
               {databaseLabel(db)}
             </option>
           ))}

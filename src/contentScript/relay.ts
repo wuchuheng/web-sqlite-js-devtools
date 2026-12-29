@@ -50,6 +50,20 @@ window.addEventListener(REPORT, (event) => {
   if (message) {
     if (message.type === "snapshot") {
       receivedSnapshot = true;
+      if (window !== window.top && message.databases.length) {
+        // Cross-origin frames cannot read the embedding element.
+        const title =
+          window.frameElement?.getAttribute("title")?.trim() || document.title;
+        message.frame = {
+          title: title
+            .replace(/[\u202a-\u202e\u2066-\u2069]/g, "")
+            .replace(/\s+/g, " ")
+            .trim()
+            .slice(0, 96),
+          host: location.host,
+          path: location.pathname.slice(0, 160),
+        };
+      }
     }
     forward(message);
   }

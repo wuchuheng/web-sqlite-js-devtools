@@ -4,9 +4,27 @@ import type { DatabaseTarget, TabState } from "@/shared/messages";
 export const databaseId = (target: DatabaseTarget) =>
   `${target.documentId}:${target.instanceId}`;
 
-export const databaseLabel = (target: DatabaseTarget) => {
-  const name = target.name || ".sqlite3";
-  return target.frameId ? `${name} · Frame ${target.frameId}` : name;
+export const databaseName = (target: DatabaseTarget) =>
+  target.name || ".sqlite3";
+
+export const databaseLabel = (target: DatabaseTarget) =>
+  target.source
+    ? `${databaseName(target)} · ${target.source}`
+    : databaseName(target);
+
+export const databaseTooltip = (target: DatabaseTarget) => {
+  if (!target.frameId) {
+    return databaseLabel(target);
+  }
+  const { frame, frameId } = target;
+  return [
+    databaseName(target),
+    frame?.title,
+    frame && frame.host + frame.path,
+    `Frame ${frameId}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 };
 
 export const databaseFilename = (target: DatabaseTarget) =>

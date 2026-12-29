@@ -1,9 +1,12 @@
-/** Only serializable identifiers cross worlds. Chrome supplies all document IDs. */
+/** Chrome supplies all document IDs. Frame descriptions are for display only. */
 export type Instance = { name: string; instanceId: string };
+type FrameDescription = { title: string; host: string; path: string };
 export type DatabaseTarget = Instance & {
   tabId: number;
   frameId: number;
   documentId: string;
+  frame?: FrameDescription;
+  source?: string;
 };
 
 export const LOG_ENTRY_MESSAGE = "log-entry";
@@ -18,6 +21,7 @@ export type LogEntryMessage = PageLog & DatabaseTarget & { database: string };
 
 export type PageSnapshot = {
   type: "snapshot";
+  frame?: FrameDescription;
   status: "absent" | "ready" | "connected" | "error";
   error?: string;
   databases: Instance[];

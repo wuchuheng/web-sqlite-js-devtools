@@ -75,6 +75,20 @@
   min-width: 0;
 }
 
+.db-branch a:has(small) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) fit-content(43%);
+  row-gap: 0;
+}
+
+.db-branch a small {
+  grid-column: 2 / -1;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
 .db-branch a[aria-current] {
   font-weight: 700;
 }
@@ -97,6 +111,10 @@
 .db-branch code {
   flex-shrink: 0;
   max-width: 43%;
+}
+
+.db-branch a:has(small) code {
+  max-width: 100%;
 }
 
 .db-branch a[aria-current] code {

@@ -10,7 +10,7 @@ import {
 } from "react-icons/fi";
 import { OpenedDBList } from "../OpenedDBList";
 import { useDatabases } from "../../contexts/DatabaseRefreshContext";
-import { databaseLabel } from "../../utils/databaseNames";
+import { databaseLabel, databaseTooltip } from "../../utils/databaseNames";
 import { getDatabaseInfo, exportCurrent } from "../../services/databaseService";
 import { observeMigration } from "../../services/inspectionSession";
 import { useInspectedWindowRequest } from "../../hooks/useInspectedWindowRequest";
@@ -106,7 +106,7 @@ function Session({ targetId }: { targetId: string }) {
       {target && (
         <>
           <header className="db-masthead">
-            <strong title={databaseLabel(target)}>
+            <strong title={databaseTooltip(target)}>
               {databaseLabel(target)}
             </strong>
             <div className="db-migration">

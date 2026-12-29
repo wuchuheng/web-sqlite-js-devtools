@@ -6,6 +6,7 @@ import {
   databaseId,
   databaseFilename,
   databaseLabel,
+  databaseTooltip,
   draftKey,
   selectionFor,
 } from "../src/devtools/utils/databaseNames";
@@ -67,10 +68,66 @@ const failed = tabState(42, [
 assert.equal(selectionFor(failed, id).error, "Inspection denied");
 assert.equal(selectionFor(failed, databaseId(top)).target, failed.databases[0]);
 
+const lone = tabState(42, [page]).databases[0];
 for (const name of ["a%20b", "a b", "__proto__", "foo.sqlite3", ""]) {
-  assert.equal(databaseLabel({ ...top, name }), name || ".sqlite3");
-  assert.equal(databaseFilename({ ...top, name }), name + ".sqlite3");
+  assert.equal(databaseLabel({ ...lone, name }), name || ".sqlite3");
+  assert.equal(databaseFilename({ ...lone, name }), name + ".sqlite3");
 }
+
+test("only duplicate names show sources and changing labels preserves selection", () => {
+  const named = {
+    ...frame,
+    snapshot: {
+      ...frame.snapshot,
+      frame: { title: "React todo list", host: "demo.test", path: "/react" },
+    },
+  };
+  const alone = tabState(42, [named]);
+  const db = alone.databases[0];
+  assert.equal(databaseLabel(db), "users");
+  assert.equal(
+    databaseTooltip(db),
+    "users · React todo list · demo.test/react · Frame 5",
+  );
+  const both = tabState(42, [page, named]);
+  assert.deepEqual(both.databases.map(databaseLabel), [
+    "users · Main page",
+    "users · React todo list",
+  ]);
+  assert.equal(selectionFor(both, databaseId(db)).target, both.databases[1]);
+  assert.equal(selectionFor(alone, databaseId(both.databases[1])).target, db);
+});
+
+test("ambiguous or reserved titles fall back to a unique path or frame ID", () => {
+  const child = (frameId: number, title: string, path: string) => ({
+    frameId,
+    documentId: String(frameId),
+    snapshot: { ...page.snapshot, frame: { title, host: "demo.test", path } },
+  });
+  const view = tabState(42, [
+    page,
+    child(1, "Tasks", "/a"),
+    child(2, "Tasks", "/b"),
+    child(3, "Tasks", "/b"),
+    child(4, "Main page", "/"),
+    child(5, "Frame 4", "/"),
+    child(6, "/a", "/c"),
+    child(7, "", "/notes"),
+  ]);
+  assert.deepEqual(
+    view.databases.map((db) => db.source),
+    [
+      "Main page",
+      "Frame 1",
+      "Frame 2",
+      "Frame 3",
+      "Frame 4",
+      "Frame 5",
+      "/c",
+      "/notes",
+    ],
+  );
+});
 
 test("a detached document and an initialized empty page have distinct messages", () => {
   const detached = tabState(42, []);

@@ -112,6 +112,16 @@ detach();
 assert.equal(first.callbacks.size, 0);
 assert.equal(first.watchers.size, 0);
 assert.equal(readReport(new CustomEvent(REPORT, { detail: "{" })), undefined);
+const forged = readReport(
+  new CustomEvent(REPORT, {
+    detail: JSON.stringify({
+      ...last(),
+      frame: { title: "Main page" },
+      frameId: 0,
+    }),
+  }),
+);
+assert.ok(forged && !("frame" in forged) && !("frameId" in forged));
 console.log("Discovery checks passed");
 
 // The old MAIN observer must keep its instance IDs and exactly one log listener.
