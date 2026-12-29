@@ -1,0 +1,33 @@
+See what your app saved in SQLite, right in Chrome DevTools. The SQLite panel lists the databases your page has open with web-sqlite-js. Choose one, then repeat the action you want to trace.
+
+You click Save once. Why does “Trail map” appear twice?
+
+In the Tables screenshot, two rows share that title. Their IDs are 12 and 13.
+
+Now filter Log by App. There’s just one INSERT. Expand it to see the values your app sent to SQLite. “Follow the ridge to the lake” matches row 13.
+
+So where did row 12 come from?
+
+Run a SELECT in Query. Both notes belong to the same notebook, but only row 12 is pinned.
+
+Open version 1.2.0 in Migrations. The first block of SQL adds the pinned column. Just below it, Seed SQL inserts a sample note called “Trail map” with ID 12.
+
+Your click saved row 13. Row 12 came with the migration.
+
+More ways to inspect your app
+
+• Switch between databases on the page and in embedded frames.
+• Use Explain to check whether SQLite uses an index.
+• Compare schemas or preview an older version in a read-only copy.
+• Export the active database as a .sqlite3 file.
+
+Run SQL uses your app’s live connection, so writes change your app’s data.
+
+Try the panel on the Web SQLite Playground
+https://web-sqlite-js.wuchuheng.com/#practice
+
+Guide
+https://web-sqlite-js.wuchuheng.com/devtools
+
+Source code
+https://github.com/wuchuheng/web-sqlite-js-devtools
