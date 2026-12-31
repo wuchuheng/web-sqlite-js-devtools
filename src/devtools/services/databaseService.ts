@@ -652,41 +652,55 @@ async function request<C extends Command>(
   }
 }
 
-export async function getDatabaseOverview(
+export const getDatabaseOverview = (
   target: DatabaseTarget,
   includeObjects = true,
-  previous?: DatabaseOverview & { revision: number },
-): Promise<ServiceResponse<DatabaseOverview>> {
-  if (
-    !previous
-    || !includeObjects
-    || selectedRevision(target, null) > previous.revision
-  ) {
-    return request(target, { type: "overview", includeObjects });
-  }
-  // Only recount tables that already have a badge, preserving the catalog limit.
-  // Several commits may arrive before the previous request finishes.
-  const tables = previous.objects
-    .filter(
-      (o) =>
-        o.type === "table"
-        && Object.hasOwn(previous.counts, o.name)
-        && selectedRevision(target, o.indirect ? undefined : o.name)
-          > previous.revision,
-    )
+) => request(target, { type: "overview", includeObjects });
+
+export type TableCounts = {
+  objects: SchemaObject[];
+  counts: DatabaseOverview["counts"];
+  revision: number;
+};
+
+export async function getTableCounts(
+  target: DatabaseTarget,
+  objects: SchemaObject[],
+  previous?: TableCounts,
+): Promise<ServiceResponse<TableCounts>> {
+  const revision = selectedRevision(target);
+  const tables = objects
+    .filter(({ type, name, indirect }) => {
+      if (type !== "table" || typeof name !== "string") {
+        return false;
+      }
+      // Several commits can arrive between counts. Only update existing badges.
+      return (
+        !previous
+        || (Object.hasOwn(previous.counts, name)
+          && selectedRevision(target, indirect ? undefined : name)
+            > previous.revision)
+      );
+    })
     .map((o) => o.name);
   if (!tables.length) {
-    return { success: true, data: previous };
+    return {
+      success: true,
+      data: { objects, counts: previous?.counts ?? {}, revision },
+    };
   }
   const { data, ...status } = await request(target, { type: "counts", tables });
   if (!data) {
     return status;
   }
-  const counts = { ...previous.counts };
+  const counts = { ...previous?.counts };
   for (const name of tables) {
     delete counts[name];
   }
-  return { ...status, data: { ...previous, counts: { ...counts, ...data } } };
+  return {
+    ...status,
+    data: { objects, counts: { ...counts, ...data }, revision },
+  };
 }
 
 export const getObjects = (target: Target) =>

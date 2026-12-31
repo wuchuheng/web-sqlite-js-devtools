@@ -11,9 +11,8 @@ import {
 import { OpenedDBList } from "../OpenedDBList";
 import { useDatabases } from "../../contexts/DatabaseRefreshContext";
 import { databaseLabel, databaseTooltip } from "../../utils/databaseNames";
-import { getDatabaseInfo, exportCurrent } from "../../services/databaseService";
+import { exportCurrent } from "../../services/databaseService";
 import { observeMigration } from "../../services/inspectionSession";
-import { useInspectedWindowRequest } from "../../hooks/useInspectedWindowRequest";
 import { useExplorer } from "../TablesTab/ExplorerContext";
 import { objectKey, objectPath } from "../TablesTab/explorer";
 
@@ -66,13 +65,7 @@ export const DatabaseTabs = () => {
 
 function Session({ targetId }: { targetId: string }) {
   const { target, unavailable, error, retry, state } = useDatabases();
-  const { liveRevision } = useExplorer();
-  const info = useInspectedWindowRequest(
-    () => getDatabaseInfo(target),
-    [targetId, liveRevision],
-    null,
-    { enabled: !!target },
-  );
+  const { info } = useExplorer();
   const current = info.error ? null : info.data;
   const missingVersion =
     current || info.unsupported || info.error ? "Unavailable" : "…";

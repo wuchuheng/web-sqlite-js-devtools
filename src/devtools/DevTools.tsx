@@ -1,17 +1,9 @@
-import {
-  HashRouter,
-  Routes,
-  Route,
-  Navigate,
-  useLocation,
-  useNavigate,
-} from "react-router-dom";
+import { HashRouter, Routes, Route, Navigate } from "react-router-dom";
 import { useEffect, useState, useRef } from "react";
 import { Sidebar } from "./components/Sidebar/Sidebar";
 import { DatabaseTabs } from "./components/DatabaseTabs";
 import { TablesTab, TableDetail } from "./components/TablesTab";
 import { ExplorerProvider } from "./components/TablesTab/ExplorerContext";
-import { objectPath } from "./components/TablesTab/explorer";
 import { QueryTab } from "./components/QueryTab";
 import { MigrationTab } from "./components/MigrationTab";
 import { LogView } from "./components/LogTab/LogView";
@@ -19,11 +11,7 @@ import { OPFSGallery } from "./components/OPFSBrowser";
 import { KeyboardShortcutsHelp } from "./components/KeyboardShortcutsHelp";
 import { OpenedDBList } from "./components/OpenedDBList";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
-import {
-  DatabaseProvider,
-  useDatabases,
-} from "./contexts/DatabaseRefreshContext";
-import { databaseId } from "./utils/databaseNames";
+import { DatabaseProvider } from "./contexts/DatabaseRefreshContext";
 import "./DevTools.css";
 
 const themeKey = import.meta.env.SQLITE_SDK
@@ -31,10 +19,6 @@ const themeKey = import.meta.env.SQLITE_SDK
   : "panel-theme";
 
 const DevToolsContent = () => {
-  const { state } = useDatabases();
-  const navigate = useNavigate();
-  const { pathname } = useLocation();
-  const firstArrival = useRef(true);
   const [collapsed, setCollapsed] = useState(false);
   const [dark, setDark] = useState(
     () =>
@@ -56,20 +40,6 @@ const DevToolsContent = () => {
     setSidebarToggle,
     setQueryCallbacks,
   } = useKeyboardShortcuts();
-
-  useEffect(() => {
-    // Never redirect a closed selection to a new instance of the same name.
-    if (!firstArrival.current || !state?.databases.length) {
-      return;
-    }
-    firstArrival.current = false;
-    if (
-      state.databases.length === 1
-      && (pathname === "/" || pathname === "/openedDB")
-    ) {
-      navigate(objectPath(databaseId(state.databases[0])), { replace: true });
-    }
-  }, [navigate, pathname, state]);
 
   useEffect(() => {
     setSidebarToggle(() => () => setCollapsed((value) => !value));

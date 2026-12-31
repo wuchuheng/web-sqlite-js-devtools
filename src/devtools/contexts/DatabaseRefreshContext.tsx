@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { useMatch } from "react-router-dom";
+import { useLocation, useMatch, useNavigate } from "react-router-dom";
 import { inspectedWindowBridge } from "../bridge/inspectedWindow";
 import { type DatabaseTarget, type TabState } from "@/shared/messages";
 import {
@@ -16,6 +16,7 @@ import {
   receiveChange,
 } from "../services/inspectionSession";
 import { databaseId, selectionFor } from "../utils/databaseNames";
+import { objectPath } from "../components/TablesTab/explorer";
 
 type PanelState = {
   state?: TabState;
@@ -29,11 +30,30 @@ type PanelState = {
 const DatabaseContext = createContext<PanelState | null>(null);
 
 export const DatabaseProvider = ({ children }: { children: ReactNode }) => {
-  const [state, setState] = useState<TabState>();
+  const [snapshot, setSnapshot] = useState<TabState>();
   const [attempt, setAttempt] = useState(0);
   const [drafts] = useState(() => new Map<string, string>());
   const route = useMatch("/openedDB/:targetId/*");
   const id = route?.params.targetId;
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const [firstArrival, setFirstArrival] = useState(true);
+  const autoOpen =
+    firstArrival
+    && snapshot?.databases.length === 1
+    && (pathname === "/" || pathname === "/openedDB")
+      ? databaseId(snapshot.databases[0])
+      : undefined;
+  // Keep the list from inspecting a database we are about to open.
+  const state = autoOpen ? undefined : snapshot;
+  useEffect(() => {
+    if (autoOpen) {
+      navigate(objectPath(autoOpen), { replace: true });
+    } else if (firstArrival && state?.databases.length) {
+      setFirstArrival(false);
+    }
+  }, [autoOpen, firstArrival, navigate, state]);
+
   const selection = selectionFor(state, id);
   const activeId = useRef(id);
 
@@ -50,7 +70,7 @@ export const DatabaseProvider = ({ children }: { children: ReactNode }) => {
         if (!next.databases.some((db) => databaseId(db) === activeId.current)) {
           selectTarget(undefined);
         }
-        setState(next);
+        setSnapshot(next);
       },
       receiveLog,
       receiveChange,
@@ -58,7 +78,7 @@ export const DatabaseProvider = ({ children }: { children: ReactNode }) => {
   }, [attempt]);
 
   const retry = () => {
-    setState(undefined);
+    setSnapshot(undefined);
     setAttempt((n) => n + 1);
   };
 

@@ -7,9 +7,9 @@ import { useDatabaseRevision } from "../../hooks/useDatabaseRevision";
 import { useInspectedWindowRequest } from "../../hooks/useInspectedWindowRequest";
 import {
   getDatabaseOverview,
-  type DatabaseOverview,
+  getTableCounts,
+  type TableCounts,
 } from "../../services/databaseService";
-import { selectedRevision } from "../../services/inspectionSession";
 import {
   databaseId,
   databaseLabel,
@@ -47,42 +47,37 @@ function DatabaseBranch({
   const group = useId();
   const [expanded, setExpanded] = useState(active || initiallyOpen);
   const explorer = useExplorer();
-  // Only the selected connection supplies change notifications. Refresh other
-  // connections on expansion or a manual refresh without switching selection.
+  const overview = useInspectedWindowRequest(
+    () => getDatabaseOverview(db, expanded),
+    [id, expanded, manual],
+    null,
+    { enabled: !active && !leaving },
+  );
+  // Count only after the explorer has accepted the current catalog.
+  const catalog =
+    active && expanded && !leaving && !explorer.loading && !explorer.error
+      ? explorer.objects
+      : null;
   const live = active && expanded && explorer.autoRefresh;
   const revision = useDatabaseRevision(live ? db : null);
-  const previous = useRef<(DatabaseOverview & { revision: number }) | null>(
-    null,
-  );
-  const refresh = active ? explorer.revision : manual;
-  useEffect(() => {
-    previous.current = null;
-  }, [id, expanded, active, refresh]);
-  const overview = useInspectedWindowRequest(
+  const previous = useRef<TableCounts | null>(null);
+  const badges = useInspectedWindowRequest(
     async () => {
-      const last = previous.current;
-      if (last && active && expanded && !live) {
+      const last =
+        previous.current?.objects === catalog ? previous.current : undefined;
+      if (last && !live) {
         return { success: true, data: last };
       }
-      const start = selectedRevision(db);
-      const result = await getDatabaseOverview(
-        db,
-        expanded,
-        live && last ? last : undefined,
-      );
-      return {
-        ...result,
-        data: result.data && { ...result.data, revision: start },
-      };
+      return getTableCounts(db, catalog!, last);
     },
-    [id, expanded, active, refresh, revision],
+    [id, catalog, revision],
     null,
-    { enabled: !leaving },
+    { enabled: !!catalog },
   );
   // Reuse only responses accepted by the request hook's generation check.
   useEffect(() => {
-    previous.current = overview.error ? null : overview.data;
-  }, [overview.data, overview.error]);
+    previous.current = badges.error ? null : badges.data;
+  }, [badges.data, badges.error]);
   useEffect(() => {
     if (active) {
       setExpanded(true);
@@ -92,9 +87,11 @@ function DatabaseBranch({
   const objects = active ? explorer.objects : (overview.data?.objects ?? []);
   const error = active ? explorer.error : overview.error;
   const loading = active ? explorer.loading : overview.isLoading;
-  const version = overview.error
+  const info = active ? explorer.info : overview;
+  const counts = active ? badges : overview;
+  const version = info.error
     ? "Unknown"
-    : (overview.data?.version ?? (overview.isLoading ? "…" : "Unknown"));
+    : (info.data?.version ?? (info.isLoading ? "…" : "Unknown"));
   return (
     <>
       <div className="db-branch" aria-current={active ? "true" : undefined}>
@@ -121,13 +118,13 @@ function DatabaseBranch({
           onClick={(event) => {
             if (active) {
               event.preventDefault();
+              setExpanded(true);
             }
-            setExpanded(true);
           }}
         >
           <FiDatabase />
           <span>{databaseName(db)}</span>
-          <code title={overview.error ?? version}>{version}</code>
+          <code title={info.error ?? version}>{version}</code>
           {db.source && <small>{db.source}</small>}
         </Link>
       </div>
@@ -158,7 +155,11 @@ function DatabaseBranch({
                 id={id}
                 objects={objects}
                 selected={active ? explorer.selected : undefined}
-                counts={overview.error ? undefined : overview.data?.counts}
+                counts={
+                  !counts.error && counts.data?.objects === objects
+                    ? counts.data.counts
+                    : undefined
+                }
                 search={search}
                 loading={loading}
               />

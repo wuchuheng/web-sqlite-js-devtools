@@ -105,12 +105,47 @@ module.exports = async ({ page, panel, click, waitLabel, cdp }) => {
         reduced ? [] : expected.sort(),
       );
     }
-    await media(3, "no-preference");
-    await click(".db-choices a", "Open database bench");
+    await click(".db-branch button", "Collapse bench");
     await waitLabel(
-      "bench selectable after removal",
-      "document.querySelector('.db-masthead strong')?.title==='bench'",
+      "collapsed bench",
+      "!!document.querySelector('.db-branch button[aria-expanded=false]') && !document.querySelector('aside [title=events]')",
     );
+    const selectBench = async (selector, label) => {
+      const probe = await page.evaluateHandle(() => {
+        const reads = [];
+        const stop = window.sqlite.bench.onLog(({ data }) => {
+          if (data?.sql) {
+            reads.push(data.sql);
+          }
+        });
+        return () => {
+          stop();
+          return reads;
+        };
+      });
+      await click(selector, label);
+      await waitLabel(
+        "selected bench expands with counts",
+        "document.querySelector('.db-masthead strong')?.title==='bench' && !!document.querySelector('.db-branch[aria-current=true] button[aria-expanded=true]') && !!document.querySelector('aside [title=events] code')",
+      );
+      const sql = await probe.evaluate((finish) => finish());
+      await probe.dispose();
+      for (const part of [
+        "FROM main.sqlite_schema",
+        "count(*) AS n FROM main.",
+        "sqlite_version()",
+      ]) {
+        assert.equal(sql.filter((s) => s.includes(part)).length, 1, part);
+      }
+    };
+    await selectBench(".db-branch a", "bench");
+    await click(".db-tree-title a", "Databases");
+    await waitLabel(
+      "back to the chooser",
+      `${bench} && !!document.querySelector('aside [title=events] code')`,
+    );
+    await media(3, "no-preference");
+    await selectBench(".db-choices a", "Open database bench");
     const selected = await panel("location.hash");
     await open();
     await waitLabel(

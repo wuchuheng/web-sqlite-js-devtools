@@ -76,10 +76,25 @@ async function verify(ctx, out, libraryVersion) {
     }
   };
   try {
-    await click("aside a", "db");
     await waitLabel(
-      "template library version",
+      "the only database opens automatically",
       `document.querySelector('.db-masthead code[data-version=library]')?.textContent===${JSON.stringify(libraryVersion)}`,
+    );
+    await tab("Log");
+    const sql =
+      "Array.from(document.querySelectorAll('.monitor-summary code'), el => el.textContent)";
+    await waitLabel(
+      "initial table counts",
+      `${sql}.some(s => s.startsWith('SELECT count(*) AS n FROM main.'))`,
+    );
+    const initial = await panel(sql);
+    assert.equal(
+      initial.filter((s) => s.includes("FROM main.sqlite_schema")).length,
+      1,
+    );
+    assert.equal(
+      initial.filter((s) => s.includes("sqlite_version()")).length,
+      1,
     );
     await click("aside a.db-object", "logs");
     await waitLabel(

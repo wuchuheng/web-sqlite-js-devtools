@@ -9,7 +9,12 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useDatabases } from "../../contexts/DatabaseRefreshContext";
 import { useDatabaseRevision } from "../../hooks/useDatabaseRevision";
 import { useInspectedWindowRequest } from "../../hooks/useInspectedWindowRequest";
-import { getObjects } from "../../services/databaseService";
+import {
+  getDatabaseInfo,
+  getObjects,
+  type DatabaseInfo,
+} from "../../services/databaseService";
+import { currentSelection } from "../../services/inspectionSession";
 import { databaseId } from "../../utils/databaseNames";
 import { type SchemaObject, objectKey, objectPath, routeKey } from "./explorer";
 
@@ -21,7 +26,7 @@ interface Explorer {
   error: string | null;
   revision: number;
   rowRevision: number;
-  liveRevision: number;
+  info: ReturnType<typeof useInspectedWindowRequest<DatabaseInfo | null>>;
   autoRefresh: boolean;
   enabled: boolean;
   toggleAutoRefresh: () => void;
@@ -70,7 +75,6 @@ export function ExplorerProvider({ children }: { children: ReactNode }) {
     schema: number;
     rows: number;
   }>();
-  const revision = held?.schema ?? schema;
   const toggleAutoRefresh = () => {
     setEnabled(!enabled);
     try {
@@ -80,18 +84,37 @@ export function ExplorerProvider({ children }: { children: ReactNode }) {
     }
   };
   const [manual, setManual] = useState(0);
+  const revision = (held?.schema ?? schema) + manual;
   const [tabs, setTabs] = useState<string[]>([]);
+  // The header and sidebar still need the live version while a grid is paused.
+  const info = useInspectedWindowRequest(
+    async () => {
+      const selection = currentSelection(target);
+      const result = await getDatabaseInfo(target);
+      return { ...result, data: result.data && { ...result.data, selection } };
+    },
+    [id, schema, manual],
+    null,
+    { enabled: !!target },
+  );
   const { data, isLoading, error } = useInspectedWindowRequest(
     async () => {
+      const selection = currentSelection(target);
       const response = await getObjects(target);
-      return { ...response, data: { id, objects: response.data ?? [] } };
+      return {
+        ...response,
+        data: { selection, revision, objects: response.data ?? [] },
+      };
     },
-    [id, revision, manual],
+    [id, revision],
     null,
     { enabled: !!target },
   );
 
-  const objects = !error && data?.id === id ? data.objects : [];
+  // Returning to the same database after leaving it starts a new selection.
+  const current = currentSelection(target);
+  const catalog = current && data?.selection === current ? data : null;
+  const objects = !error && catalog ? catalog.objects : [];
   const selected = objects.find((item) => objectKey(item) === key);
   const grid = selected?.type === "table" || selected?.type === "view";
   const autoRefresh = !grid || (enabled && !editing);
@@ -131,10 +154,14 @@ export function ExplorerProvider({ children }: { children: ReactNode }) {
         objects,
         selected,
         opened,
-        loading: isLoading || !!(target && !error && id !== data?.id),
+        loading:
+          isLoading || !!(target && !error && catalog?.revision !== revision),
         error,
-        revision: revision + manual,
-        liveRevision: schema + manual,
+        revision,
+        info: {
+          ...info,
+          data: current && info.data?.selection === current ? info.data : null,
+        },
         rowRevision: (held?.rows ?? rows) + manual,
         autoRefresh,
         enabled,

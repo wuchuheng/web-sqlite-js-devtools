@@ -19,6 +19,8 @@ import {
   downloadOpfsFile,
   exportCurrent,
   getDatabaseOverview,
+  getObjects,
+  getTableCounts,
   getDatabaseSummary,
   activeVersion,
   getFileContent,
@@ -578,33 +580,35 @@ test("only the selected document and live instance receive commands, replies and
           },
         },
       });
-      const initial = (await getDatabaseOverview(target)).data;
-      ok(initial);
-      deepStrictEqual(initial.counts, { users: 1, 'a"b': 2, items: 3 });
-      const before = { ...initial, revision: selectedRevision(target) };
+      const objects = (await getObjects(target)).data;
+      ok(objects);
+      const before = (await getTableCounts(target, objects)).data;
+      ok(before);
+      deepStrictEqual(before.counts, { users: 1, 'a"b': 2, items: 3 });
+      equal(commands.length, 2);
       commands.length = 0;
       receiveChange({ ...target, tables: ["unrelated"] });
-      await getDatabaseOverview(target, true, before);
+      await getTableCounts(target, objects, before);
       equal(commands.length, 0);
       receiveChange({ ...target, tables: ['a"b'] });
       receiveChange({ ...target, tables: ["items"] });
-      const next = (await getDatabaseOverview(target, true, before)).data;
+      const next = (await getTableCounts(target, objects, before)).data;
       deepStrictEqual(commands, [
         'SELECT count(*) AS n FROM main."a""b" UNION ALL SELECT count(*) AS n FROM main."items"',
       ]);
       deepStrictEqual(next?.counts, { users: 1, 'a"b': 1, items: 2 });
-      deepStrictEqual(next?.objects, initial.objects);
-      deepStrictEqual(initial.counts, { users: 1, 'a"b': 2, items: 3 });
+      deepStrictEqual(before.counts, { users: 1, 'a"b': 2, items: 3 });
 
       names.push(...Array.from({ length: 30 }, (_, i) => "t" + i));
       commands.length = 0;
       receiveChange({ ...target, tables: null });
-      const large = (await getDatabaseOverview(target, true, before)).data;
+      const catalog = (await getObjects(target)).data;
+      ok(catalog);
+      const large = (await getTableCounts(target, catalog)).data;
       ok(large);
       deepStrictEqual(large.counts, {});
-      const revision = selectedRevision(target);
       receiveChange({ ...target, tables: ["users"] });
-      await getDatabaseOverview(target, true, { ...large, revision });
+      await getTableCounts(target, catalog, large);
       equal(commands.length, 1);
       ok(commands[0].includes("sqlite_schema"));
     },
