@@ -121,6 +121,15 @@ async function bindFile({ operation, args }: Request, target: DatabaseTarget) {
     }
     args[1] = target;
   } else if (operation === "capture") {
+    if (args[4]) {
+      if (path !== active) {
+        throw denied;
+      }
+      args[4] = {
+        target,
+        filename: (args[4] as { filename: string }).filename,
+      };
+    }
     if (!isSQLite(path)) {
       throw denied;
     }

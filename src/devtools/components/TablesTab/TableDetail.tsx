@@ -1,5 +1,5 @@
 import { useState, useEffect, useLayoutEffect, useRef } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   FiArrowDown,
   FiArrowUp,
@@ -73,6 +73,7 @@ function DataGrid({ name, ddl }: { name: string; ddl: string | null }) {
     revision,
     rowRevision,
     refresh,
+    refreshRows,
     setEditing,
     enabled,
     toggleAutoRefresh,
@@ -88,6 +89,13 @@ function DataGrid({ name, ddl }: { name: string; ddl: string | null }) {
   });
   const [order, setOrder] = useState<Order>();
   const [panel, setPanel] = useState<"schema" | "ddl">();
+  const location = useLocation();
+  useLayoutEffect(() => {
+    if (location.state?.showSchema) {
+      setPanel("schema");
+      navigate(location.pathname, { replace: true, state: null });
+    }
+  }, [location, navigate]);
   const [width, setWidth] = useState(338);
   const [notice, setNotice] = useState("");
   const key = JSON.stringify([
@@ -556,7 +564,7 @@ function DataGrid({ name, ddl }: { name: string; ddl: string | null }) {
               changePage(0);
               setLimit(n);
             }}
-            onRefresh={refresh}
+            onRefresh={refreshRows}
             autoRefresh={{
               enabled,
               toggle: toggleAutoRefresh,

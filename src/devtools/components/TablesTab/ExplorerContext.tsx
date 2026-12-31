@@ -1,7 +1,10 @@
+import { DeleteTable } from "./DeleteTable";
+import { TableExport } from "./TableExport";
 import {
   createContext,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -18,7 +21,10 @@ import { currentSelection } from "../../services/inspectionSession";
 import { databaseId } from "../../utils/databaseNames";
 import { type SchemaObject, objectKey, objectPath, routeKey } from "./explorer";
 
+type DatabaseMenu = { id: string; x: number; y: number };
 interface Explorer {
+  databaseMenu?: DatabaseMenu;
+  setDatabaseMenu: (menu?: DatabaseMenu) => void;
   objects: SchemaObject[];
   selected?: SchemaObject;
   opened: SchemaObject[];
@@ -34,6 +40,8 @@ interface Explorer {
   editing: boolean;
   setEditing: (editing: boolean) => void;
   refresh: () => void;
+  refreshRows: () => void;
+  tableAction: (table: SchemaObject, action: "export" | "delete") => void;
   open: (item: SchemaObject) => void;
   close: (item: SchemaObject) => void;
 }
@@ -63,8 +71,9 @@ export function ExplorerProvider({ children }: { children: ReactNode }) {
   const { target } = useDatabases();
   const id = target ? databaseId(target) : "";
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, state } = useLocation();
   const key = routeKey(pathname);
+  const [databaseMenu, setDatabaseMenu] = useState<DatabaseMenu>();
   const [enabled, setEnabled] = useState(readAutoRefresh);
   const [editing, setEditing] = useState(false);
   const schema = useDatabaseRevision(target, null);
@@ -83,6 +92,7 @@ export function ExplorerProvider({ children }: { children: ReactNode }) {
       // Keep the preference for this session when storage is unavailable.
     }
   };
+  const [pageRefresh, bumpPage] = useState(0);
   const [manual, setManual] = useState(0);
   const revision = (held?.schema ?? schema) + manual;
   const [tabs, setTabs] = useState<string[]>([]);
@@ -113,6 +123,16 @@ export function ExplorerProvider({ children }: { children: ReactNode }) {
 
   // Returning to the same database after leaving it starts a new selection.
   const current = currentSelection(target);
+  const [prompt, setPrompt] = useState<{
+    table: SchemaObject;
+    action: "export" | "delete";
+    selection: typeof current;
+  }>();
+  useEffect(() => {
+    if (prompt && prompt.selection !== current) {
+      setPrompt(undefined);
+    }
+  }, [current, prompt]);
   const catalog = current && data?.selection === current ? data : null;
   const objects = !error && catalog ? catalog.objects : [];
   const selected = objects.find((item) => objectKey(item) === key);
@@ -129,7 +149,17 @@ export function ExplorerProvider({ children }: { children: ReactNode }) {
   if (!autoRefresh && (held?.id !== id || held.key !== key)) {
     setHeld({ id, key, schema, rows });
   }
-  useEffect(() => setTabs([]), [id]);
+  useEffect(() => {
+    setTabs([]);
+    setDatabaseMenu(undefined);
+  }, [id]);
+  const closed = useRef<string>();
+  useEffect(() => {
+    if (state?.closeObject && closed.current === state.closeObject) {
+      setTabs((prev) => prev.filter((k) => k !== state.closeObject));
+      closed.current = undefined;
+    }
+  }, [state]);
   useEffect(() => {
     if (selected) {
       setTabs((prev) => (prev.includes(key) ? prev : [...prev, key]));
@@ -142,15 +172,24 @@ export function ExplorerProvider({ children }: { children: ReactNode }) {
     navigate(objectPath(id, objectKey(item)));
   const close = (item: SchemaObject) => {
     const remaining = opened.filter((tab) => tab !== item);
-    setTabs(remaining.map(objectKey));
+    if (item !== selected) {
+      setTabs(remaining.map(objectKey));
+    }
     if (item === selected) {
       const next = remaining[opened.indexOf(item)] ?? remaining.at(-1);
-      navigate(objectPath(id, next ? objectKey(next) : ""), { replace: true });
+      closed.current = key;
+      navigate(objectPath(id, next ? objectKey(next) : ""), {
+        replace: true,
+        state: { closeObject: key },
+      });
     }
   };
+  const TableDialog = prompt?.action === "delete" ? DeleteTable : TableExport;
   return (
     <Context.Provider
       value={{
+        databaseMenu,
+        setDatabaseMenu,
         objects,
         selected,
         opened,
@@ -162,7 +201,13 @@ export function ExplorerProvider({ children }: { children: ReactNode }) {
           ...info,
           data: current && info.data?.selection === current ? info.data : null,
         },
-        rowRevision: (held?.rows ?? rows) + manual,
+        rowRevision: (held?.rows ?? rows) + manual + pageRefresh,
+        refreshRows: () => {
+          setHeld(undefined);
+          bumpPage((n) => n + 1);
+        },
+        tableAction: (table, action) =>
+          setPrompt({ table, action, selection: current }),
         autoRefresh,
         enabled,
         toggleAutoRefresh,
@@ -178,6 +223,19 @@ export function ExplorerProvider({ children }: { children: ReactNode }) {
       }}
     >
       {children}
+      {prompt && current && prompt.selection === current && (
+        <TableDialog
+          table={prompt.table}
+          target={current}
+          stale={
+            !!error
+            || isLoading
+            || (held?.schema !== undefined && held.schema !== schema)
+            || !objects.includes(prompt.table)
+          }
+          close={() => setPrompt(undefined)}
+        />
+      )}
     </Context.Provider>
   );
 }

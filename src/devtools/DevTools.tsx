@@ -1,4 +1,10 @@
-import { HashRouter, Routes, Route, Navigate } from "react-router-dom";
+import {
+  createHashRouter,
+  RouterProvider,
+  Routes,
+  Route,
+  Navigate,
+} from "react-router-dom";
 import { useEffect, useState, useRef } from "react";
 import { Sidebar } from "./components/Sidebar/Sidebar";
 import { DatabaseTabs } from "./components/DatabaseTabs";
@@ -100,14 +106,23 @@ const DevToolsContent = () => {
   );
 };
 
+const router = createHashRouter(
+  [
+    {
+      path: "*",
+      element: (
+        <DatabaseProvider>
+          <ExplorerProvider>
+            <DevToolsContent />
+          </ExplorerProvider>
+        </DatabaseProvider>
+      ),
+    },
+  ],
+  { future: { v7_relativeSplatPath: true } },
+);
 export const DevTools = () => (
-  <HashRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-    <DatabaseProvider>
-      <ExplorerProvider>
-        <DevToolsContent />
-      </ExplorerProvider>
-    </DatabaseProvider>
-  </HashRouter>
+  <RouterProvider router={router} future={{ v7_startTransition: true }} />
 );
 
 export default DevTools;

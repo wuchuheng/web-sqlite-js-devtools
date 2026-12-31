@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { FiChevronRight, FiDatabase } from "react-icons/fi";
+import { FiChevronRight, FiDatabase, FiMoreHorizontal } from "react-icons/fi";
 import type { DatabaseTarget } from "@/shared/messages";
 import { useDatabases } from "../../contexts/DatabaseRefreshContext";
 import { useDatabaseRevision } from "../../hooks/useDatabaseRevision";
@@ -94,7 +94,22 @@ function DatabaseBranch({
     : (info.data?.version ?? (info.isLoading ? "…" : "Unknown"));
   return (
     <>
-      <div className="db-branch" aria-current={active ? "true" : undefined}>
+      <div
+        className="db-branch"
+        aria-current={active ? "true" : undefined}
+        onContextMenu={
+          active
+            ? (event) => {
+                event.preventDefault();
+                explorer.setDatabaseMenu({
+                  id,
+                  x: event.clientX,
+                  y: event.clientY,
+                });
+              }
+            : undefined
+        }
+      >
         <button
           type="button"
           aria-label={(expanded ? "Collapse " : "Expand ") + label}
@@ -127,6 +142,21 @@ function DatabaseBranch({
           <code title={info.error ?? version}>{version}</code>
           {db.source && <small>{db.source}</small>}
         </Link>
+        {active && !leaving && (
+          <button
+            className="db-icon"
+            title="Database actions"
+            aria-label={"Database actions for " + label}
+            aria-haspopup="dialog"
+            onClick={(event) => {
+              const { left, bottom } =
+                event.currentTarget.getBoundingClientRect();
+              explorer.setDatabaseMenu({ id, x: left, y: bottom });
+            }}
+          >
+            <FiMoreHorizontal />
+          </button>
+        )}
       </div>
       <div
         id={group}

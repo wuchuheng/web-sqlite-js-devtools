@@ -998,18 +998,22 @@ export const activeVersion = (activeFile: string) =>
     .at(-1)!
     .replace(/(?:\.dev)?\.sqlite3$/, "");
 
+export function exportFilename(target: DatabaseTarget, activeFile: string) {
+  const version = activeVersion(activeFile);
+  const name = target.name.replace(/[\\/:*?"<>|\p{Cc}]/gu, "_");
+  return name + "-" + (version === "default" ? "0.0.0" : version) + ".sqlite3";
+}
+
 export async function exportCurrent(target: DatabaseTarget) {
   const storage = await getStorage(target);
   if (!storage.data) {
     return { success: false, error: storage.error };
   }
   const { directory, activeFile } = storage.data;
-  const version = activeVersion(activeFile);
-  const name = target.name.replace(/[\\/:*?"<>|\p{Cc}]/gu, "_");
   return saveFile(
     { ...storage.data, target },
     directory + "/" + activeFile,
-    name + "-" + (version === "default" ? "0.0.0" : version) + ".sqlite3",
+    exportFilename(target, activeFile),
   );
 }
 

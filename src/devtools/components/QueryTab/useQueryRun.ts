@@ -1,3 +1,4 @@
+import { useDatabases } from "../../contexts/DatabaseRefreshContext";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { DatabaseTarget } from "@/shared/messages";
 import { useInspectedWindowRequest } from "../../hooks/useInspectedWindowRequest";
@@ -37,7 +38,7 @@ export function useQueryRun(
   const [result, setResult] = useState<Result>();
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [running, setRunning] = useState(false);
+  const { queryRunning: running, setQueryRunning: setRunning } = useDatabases();
   const [stopping, setStopping] = useState(false);
 
   useLayoutEffect(() => {
@@ -47,6 +48,7 @@ export function useQueryRun(
     setRunning(false);
     setStopping(false);
     return () => {
+      setRunning(false);
       const old = pending.current;
       pending.current = undefined;
       if (old) {

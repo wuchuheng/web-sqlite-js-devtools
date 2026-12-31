@@ -8,6 +8,8 @@
 - Inspect a view, index or trigger from the existing object tree. Follow a foreign key or open its owning table without copying identifiers.
 - Compare two stored versions without changing the active migration, executing migration SQL or updating any file.
 
+The [Tables and Query plan](09-object-actions.md) covers row refresh, unsaved edits, copying definitions, opening a SELECT, running SQL files and exporting one table.
+
 Keep the existing connection header, object routes, tabs, copy actions, pagination, theme and compact layout. The active Tables route uses `TablesTab/TableDetail.tsx` and `ExplorerContext.tsx`. The older `TableTab/TableContent.tsx` is outside this flow. The SQL console, OPFS previews and Schema comparison stay separate from the live row editor.
 
 ## Browse and inspect

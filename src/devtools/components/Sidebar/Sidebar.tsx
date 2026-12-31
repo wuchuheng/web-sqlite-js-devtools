@@ -39,7 +39,7 @@ export const Sidebar = ({
   const { objects, selected, open, refresh, editing } = useExplorer();
   const [width, setWidth] = useState(216);
   const [manual, setManual] = useState(0);
-  const [search, setSearch] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
   const [narrow, setNarrow] = useState(false);
   const collapse = useRef<HTMLButtonElement>(null);
   const expand = useRef<HTMLButtonElement>(null);
@@ -92,16 +92,6 @@ export const Sidebar = ({
               <button
                 type="button"
                 className="db-icon"
-                title="Find objects in expanded databases"
-                aria-label="Find objects"
-                aria-expanded={search !== null}
-                onClick={() => setSearch(search === null ? "" : null)}
-              >
-                <FiSearch />
-              </button>
-              <button
-                type="button"
-                className="db-icon"
                 title="Refresh structure and rows"
                 aria-label="Refresh structure and rows"
                 disabled={editing}
@@ -116,25 +106,24 @@ export const Sidebar = ({
           )}
           <span>{state?.databases.length ?? 0}</span>
         </div>
-        {search !== null && (
-          <label className="db-search">
-            <FiSearch />
-            <input
-              autoFocus
-              aria-label="Find objects"
-              type="search"
-              placeholder="Find objects"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") {
-                  setSearch(null);
-                }
-              }}
-            />
-          </label>
-        )}
-        <DatabaseList search={search ?? ""} manual={manual} />
+
+        <label className="db-search">
+          <FiSearch />
+          <input
+            title="Find objects in expanded databases"
+            aria-label="Find objects"
+            type="search"
+            placeholder="Find objects"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                setSearch("");
+              }
+            }}
+          />
+        </label>
+        <DatabaseList search={search} manual={manual} />
         <footer className="db-tools">
           <button
             type="button"

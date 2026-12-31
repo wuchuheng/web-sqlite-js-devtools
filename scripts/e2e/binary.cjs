@@ -46,9 +46,10 @@ module.exports = async ({
       );
     });
     await measure("database export " + mib + " MiB blob", async () => {
-      const file = await download(name + "-0.0.0.sqlite3", () =>
-        click(".db-masthead button", "Export"),
-      );
+      const file = await download(name + "-0.0.0.sqlite3", async () => {
+        await click(".db-masthead button", "Export");
+        await click(".database-export button", "SQLite3");
+      });
       const db = new DatabaseSync(file, { readOnly: true });
       try {
         assert.equal(

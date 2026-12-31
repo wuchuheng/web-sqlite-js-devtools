@@ -127,11 +127,27 @@ module.exports = async ({
     "base selected",
     "!!document.querySelector('.migration-base')",
   );
+  await click(".db-masthead button", "Export");
+  const script = await download("bench-0.0.1.sql", () =>
+    click(".database-export button", "SQL"),
+  );
+  const restored = new DatabaseSync(":memory:");
+  try {
+    restored.exec(require("node:fs").readFileSync(script, "utf8"));
+    assert.deepEqual({ ...restored.prepare(totals).get() }, expected);
+    assert.deepEqual(
+      { ...restored.prepare("SELECT * FROM e2e_totals").get() },
+      expected,
+    );
+  } finally {
+    restored.close();
+  }
   let file;
   await measure("export-100k", async () => {
-    file = await download("bench-0.0.1.sqlite3", () =>
-      click(".db-masthead button", "Export"),
-    );
+    file = await download("bench-0.0.1.sqlite3", async () => {
+      await click(".db-masthead button", "Export");
+      await click(".database-export button", "SQLite3");
+    });
     return { bytes: statSync(file).size };
   });
   const db = new DatabaseSync(file, { readOnly: true });

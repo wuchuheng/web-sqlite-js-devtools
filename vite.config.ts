@@ -13,6 +13,7 @@ const licenses: Plugin = {
   generateBundle() {
     for (const [fileName, source] of [
       ["LICENSE", "LICENSE"],
+      ["fflate.LICENSE.txt", "node_modules/fflate/LICENSE"],
       ["sql-formatter.LICENSE.txt", "node_modules/sql-formatter/LICENSE"],
       ["nearley.LICENSE.txt", "node_modules/nearley/LICENSE.txt"],
       [

@@ -1095,3 +1095,73 @@
     display: none;
   }
 }
+.db-object-row {
+  display: flex;
+  align-items: center;
+}
+.db-object-row .db-object {
+  min-width: 0;
+  flex: 1;
+}
+dialog.db-prompt {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  box-shadow: 0 8px 24px #0002;
+  padding: 14px;
+  margin: auto;
+  max-width: 96vw;
+  max-height: 94vh;
+  white-space: normal;
+}
+.db-prompt::backdrop {
+  background: #12251f50;
+}
+.db-prompt button {
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  cursor: pointer;
+  border-radius: 4px;
+}
+.db-prompt button:hover,
+.db-prompt button:focus-visible {
+  background: var(--tint);
+  color: var(--brand);
+}
+.db-prompt.object-actions {
+  margin: 0;
+  padding: 4px;
+  min-width: 130px;
+}
+.object-actions::backdrop {
+  background: transparent;
+}
+.object-actions > button {
+  display: block;
+  border: 0;
+  width: 100%;
+  text-align: left;
+}
+.object-actions small:not(:empty) {
+  display: block;
+  padding-left: 10px;
+}
+.object-actions > hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 4px;
+}
+.object-actions > [role="alert"] {
+  display: block;
+  max-width: 220px;
+  padding: 6px;
+  overflow-wrap: anywhere;
+}
+.db-prompt button.delete-table {
+  color: var(--danger);
+}
+.db-prompt button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

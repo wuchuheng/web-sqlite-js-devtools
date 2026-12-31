@@ -17,9 +17,19 @@ export type QueryPage = ConsoleResult & {
   streaming: boolean;
   canStop: boolean;
 };
+type ExportTable = { name: string; sql: string; script?: boolean };
+type FileCheck = { version: string; mode: string; test: boolean };
 type Request =
   | { type: "support" }
-  | { type: "start"; id: string; mode: Mode; sql: string; limit: number }
+  | {
+      type: "start";
+      id: string;
+      mode: Mode;
+      sql: string;
+      limit: number;
+      file?: FileCheck;
+      table?: ExportTable;
+    }
   | { type: "read"; id: string; limit: number }
   | { type: "stop"; id: string };
 type Session = {
@@ -108,15 +118,70 @@ export async function inPage(
   try {
     let result: QueryPage;
     if (request.type === "start" && request.mode === "run") {
+      if (request.file) {
+        const expected = request.file;
+        const info = await db.devTool.getInfo?.({ role: "devTool" });
+        signal.throwIfAborted();
+        if (
+          current() !== db
+          || !info
+          || info.version !== expected.version
+          || info.mode !== expected.mode
+        ) {
+          throw new Error("Database changed. Choose the file again.");
+        }
+        if (expected.test) {
+          if (!db.devTool.previewSeed) {
+            throw new Error("Test on copy is unavailable.");
+          }
+          await db.devTool.previewSeed(request.sql);
+          return current() === db ? { success: true, data: "{}" } : stale;
+        }
+      }
       const response = await db.devTool.execute!(request.sql, undefined, {
         signal,
       });
       result = { ...response, done: true, streaming: false, canStop: true };
     } else {
       if (request.type === "start") {
+        let statement = request.sql;
+        if (request.table) {
+          const { name, sql, script } = request.table;
+          const [live] = await db.query<{ sql: string; fields: string }>(
+            `SELECT s.sql, CASE WHEN ? THEN (
+               SELECT json_group_array(name ORDER BY cid)
+               FROM pragma_table_xinfo(s.name, 'main') WHERE hidden=0
+             ) END AS fields
+             FROM main.sqlite_schema s JOIN pragma_table_list(?) p
+               ON p.name=s.name AND p.schema='main'
+             WHERE s.type='table' AND p.type='table' AND s.name=?`,
+            [script ? 1 : 0, name, name],
+            { role: "devTool" },
+          );
+          signal.throwIfAborted();
+          if (current() !== db || live?.sql !== sql) {
+            throw new Error("Table changed. Refresh and select it again.");
+          }
+          if (script) {
+            // Let SQLite quote stored values before they cross the JS number boundary.
+            const columns: string[] = JSON.parse(live.fields);
+            const ident = (s: string) => '"' + s.replaceAll('"', '""') + '"';
+            const fields = columns.map((c) => {
+              const column = "src." + ident(c);
+              // quote() stops at an embedded NUL in TEXT.
+              return `CASE WHEN typeof(${column})='text' AND instr(${column},char(0))>0 THEN 'CAST(X''' || hex(${column}) || ''' AS TEXT)' ELSE quote(${column}) END`;
+            });
+            statement =
+              "SELECT "
+              + fields.join(",")
+              + " FROM main."
+              + ident(name)
+              + " AS src";
+          }
+        }
         const prefix = request.mode === "explain" ? "EXPLAIN QUERY PLAN " : "";
         run.cursor = await db.devTool.openCursor!(
-          prefix + request.sql,
+          prefix + statement,
           undefined,
           { signal },
         );
@@ -216,12 +281,27 @@ export const readQuery = (target: DatabaseTarget, id: string, limit: number) =>
   call<QueryPage>(target, { type: "read", id, limit });
 export const stopQuery = (target: DatabaseTarget, id: string) =>
   call<void>(target, { type: "stop", id });
+export const runFile = (
+  target: DatabaseTarget,
+  id: string,
+  sql: string,
+  file: FileCheck,
+) =>
+  call<Pick<QueryPage, "changes" | "duration">>(target, {
+    type: "start",
+    mode: "run",
+    limit: 0,
+    id,
+    sql,
+    file,
+  });
 export async function startQuery(
   target: DatabaseTarget,
   id: string,
   sql: string,
   mode: Mode,
   limit: number,
+  table?: ExportTable,
 ): Promise<ServiceResponse<QueryPage>> {
   const result = await call<QueryPage>(target, {
     type: "start",
@@ -229,6 +309,7 @@ export async function startQuery(
     sql,
     mode,
     limit,
+    table,
   });
   // Unsupported is returned before any SQL is dispatched, never on execution failure.
   if (mode !== "run" || !result.unsupported) {

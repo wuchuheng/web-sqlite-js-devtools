@@ -1,13 +1,26 @@
+import init from "@sqlite.org/sqlite-wasm";
+import { openBlob } from "./blobVfs";
+import { dumpSql } from "./dumpSql";
 import { createReader } from "./snapshotReader";
 
 let reader: Awaited<ReturnType<typeof createReader>>;
 
 self.onmessage = async ({
   data,
-}: MessageEvent<{ id: number; sql: string; file?: Blob }>) => {
+}: MessageEvent<{ id: number; sql: string; file?: Blob; dump?: boolean }>) => {
   const { id, sql, file } = data;
   try {
-    if (file) {
+    if (file && data.dump) {
+      const sqlite = await init();
+      const db = file.size
+        ? openBlob(sqlite, file)
+        : new sqlite.oo1.DB(":memory:", "c");
+      try {
+        self.postMessage({ id, result: dumpSql(db) });
+      } finally {
+        db.close();
+      }
+    } else if (file) {
       reader = await createReader(
         file.size > 32 * 1024 * 1024
           ? file

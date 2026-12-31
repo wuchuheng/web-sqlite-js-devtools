@@ -1,3 +1,4 @@
+import { useBlocker } from "react-router-dom";
 import { useEffect, useRef, useState } from "react";
 import { FiEdit2, FiLock, FiPlus, FiTrash2 } from "react-icons/fi";
 import type { DatabaseTarget } from "@/shared/messages";
@@ -240,6 +241,27 @@ export function useRowEditor(
       setSaving(false);
     }
   };
+  const changed =
+    draft
+    && Array.from(draft.fields).some(([name, field]) => {
+      const initial = fieldOf(draft.original?.[name]);
+      return (
+        initial.kind !== field.kind
+        || (field.kind !== "Default"
+          && field.kind !== "NULL"
+          && initial.text !== field.text)
+      );
+    });
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      !!(saving || changed)
+      && currentLocation.pathname !== nextLocation.pathname,
+  );
+  useEffect(() => {
+    if (saving && blocker.state === "blocked") {
+      blocker.reset();
+    }
+  }, [saving, blocker]);
   const locked = !!draft;
   const hasKey = schema?.columns.some((column) => column.pk);
   const canEdit = writable && hasKey;
@@ -302,6 +324,23 @@ export function useRowEditor(
     ),
     controls: draft ? (
       <div className="db-edit-bar">
+        {!saving && blocker.state === "blocked" && (
+          <dialog
+            ref={(node) => {
+              if (node && !node.open) {
+                node.showModal();
+              }
+            }}
+            className="db-prompt"
+            aria-label="Discard changes?"
+            onCancel={blocker.reset}
+          >
+            <strong>Discard changes to {table}?</strong>
+            <p>Your unsaved row will be lost.</p>
+            <button onClick={blocker.reset}>Stay</button>{" "}
+            <button onClick={blocker.proceed}>Discard changes</button>
+          </dialog>
+        )}
         <strong>{draft.original ? "Edit row" : "New row"}</strong>
         {problem && <span role="alert">{problem}</span>}
         <button

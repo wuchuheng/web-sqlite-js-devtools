@@ -5,24 +5,7 @@ import { SqlText } from "../../utils/sqlHighlighter";
 export const SchemaDDLView = ({ ddl }: { ddl: string }) => {
   const [status, setStatus] = useState("");
   const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(ddl);
-      setStatus("Copied");
-    } catch {
-      const textarea = document.createElement("textarea");
-      textarea.value = ddl;
-      textarea.style.position = "fixed";
-      textarea.style.opacity = "0";
-      document.body.appendChild(textarea);
-      try {
-        textarea.select();
-        setStatus(document.execCommand("copy") ? "Copied" : "Copy failed");
-      } catch {
-        setStatus("Copy failed");
-      } finally {
-        textarea.remove();
-      }
-    }
+    setStatus(await copyText(ddl));
   };
   return (
     <div className="db-ddl">
@@ -41,3 +24,26 @@ export const SchemaDDLView = ({ ddl }: { ddl: string }) => {
     </div>
   );
 };
+
+export async function copyText(ddl: string) {
+  try {
+    await navigator.clipboard.writeText(ddl);
+    return "Copied";
+  } catch {
+    const textarea = document.createElement("textarea");
+    textarea.value = ddl;
+    textarea.style.position = "fixed";
+    textarea.style.opacity = "0";
+    (document.querySelector("dialog[open]") ?? document.body).appendChild(
+      textarea,
+    );
+    try {
+      textarea.select();
+      return document.execCommand("copy") ? "Copied" : "Copy failed";
+    } catch {
+      return "Copy failed";
+    } finally {
+      textarea.remove();
+    }
+  }
+}

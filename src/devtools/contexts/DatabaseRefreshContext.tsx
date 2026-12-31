@@ -24,6 +24,8 @@ type PanelState = {
   unavailable?: string;
   error?: string;
   retry: () => void;
+  queryRunning: boolean;
+  setQueryRunning: (running: boolean) => void;
   drafts: Map<string, string>;
 };
 
@@ -32,6 +34,7 @@ const DatabaseContext = createContext<PanelState | null>(null);
 export const DatabaseProvider = ({ children }: { children: ReactNode }) => {
   const [snapshot, setSnapshot] = useState<TabState>();
   const [attempt, setAttempt] = useState(0);
+  const [queryRunning, setQueryRunning] = useState(false);
   const [drafts] = useState(() => new Map<string, string>());
   const route = useMatch("/openedDB/:targetId/*");
   const id = route?.params.targetId;
@@ -83,7 +86,16 @@ export const DatabaseProvider = ({ children }: { children: ReactNode }) => {
   };
 
   return (
-    <DatabaseContext.Provider value={{ state, ...selection, retry, drafts }}>
+    <DatabaseContext.Provider
+      value={{
+        state,
+        ...selection,
+        retry,
+        drafts,
+        queryRunning,
+        setQueryRunning,
+      }}
+    >
       {children}
     </DatabaseContext.Provider>
   );

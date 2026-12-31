@@ -1,3 +1,5 @@
+import type { DatabaseTarget } from "@/shared/messages";
+import type { DBInterface } from "@/types/DB";
 import { inspectedWindowBridge } from "../bridge/inspectedWindow";
 import {
   inScope,
@@ -97,6 +99,7 @@ export async function capture(
   id: string,
   offset: number,
   metadata: boolean,
+  active?: { target: DatabaseTarget; filename: string },
 ) {
   const world = globalThis as unknown as Record<
     symbol,
@@ -116,13 +119,37 @@ export async function capture(
       if (offset !== 0) {
         throw new Error("The snapshot expired. Retry to read a new copy.");
       }
-      const parts = path.split("/");
-      const name = parts.pop()!;
-      let dir = await navigator.storage.getDirectory();
-      for (const part of parts) {
-        dir = await dir.getDirectoryHandle(part);
+      if (active) {
+        const { target, filename } = active;
+        const resolve = () =>
+          (
+            globalThis as unknown as Record<
+              symbol,
+              (name: string, id: string) => DBInterface | undefined
+            >
+          )[Symbol.for("web-sqlite-devtools.resolve")]?.(
+            target.name,
+            target.instanceId,
+          );
+        const db = resolve();
+        if (!db?.export) {
+          throw new Error(
+            "This connection cannot export a snapshot. Choose SQLite3.",
+          );
+        }
+        file = await db.export();
+        if (resolve() !== db || file.name !== filename) {
+          throw new Error("The active database changed. Export again.");
+        }
+      } else {
+        const parts = path.split("/");
+        const name = parts.pop()!;
+        let dir = await navigator.storage.getDirectory();
+        for (const part of parts) {
+          dir = await dir.getDirectoryHandle(part);
+        }
+        file = await (await dir.getFileHandle(name)).getFile();
       }
-      file = await (await dir.getFileHandle(name)).getFile();
       if (metadata && file.size > 32 * 1024 * 1024) {
         throw new Error("Metadata too large for automatic inspection.");
       }
@@ -146,18 +173,56 @@ export async function capture(
   }
 }
 
+export async function databaseSql(
+  scope: OpfsScope,
+  filename: string,
+  signal: AbortSignal,
+) {
+  const path = scope.directory + "/" + scope.activeFile;
+  if (!inScope(scope, path) || !isSQLite(path)) {
+    throw new Error("Invalid database file.");
+  }
+  const { file, send, close } = await snapshotWorker(scope, path, {
+    signal,
+    filename,
+  });
+  try {
+    return await send<Blob>({ file, dump: true });
+  } finally {
+    close();
+  }
+}
+
 async function readSnapshot(
   scope: OpfsScope,
   path: string,
   options?: ReadOptions,
 ): Promise<FileSnapshot> {
+  const { file, send, close } = await snapshotWorker(scope, path, options);
+  try {
+    const tables = await send<FileSnapshot["tables"]>({ file });
+    return { tables, query: (sql) => send({ sql }), close };
+  } catch (error) {
+    close();
+    throw error;
+  }
+}
+
+async function snapshotWorker(
+  scope: OpfsScope,
+  path: string,
+  options?: ReadOptions & { filename?: string },
+) {
+  const active = options?.filename
+    ? { target: scope.target, filename: options.filename }
+    : undefined;
   const selection = currentSelection(scope.target);
   const token = crypto.randomUUID();
   const range = (offset: number) =>
     inspectedWindowBridge.execute({
-      options: { database: scope.target, world: "ISOLATED" },
+      options: { database: scope.target, world: active ? "MAIN" : "ISOLATED" },
       func: capture,
-      args: [path, token, offset, options === undefined],
+      args: [path, token, offset, options === undefined, active],
     });
   const chunks: Blob[] = [];
   const signal = options?.signal;
@@ -224,7 +289,7 @@ async function readSnapshot(
       job?.resolve(data.result);
     }
   };
-  function send<T>(message: { file: Blob } | { sql: string }) {
+  function send<T>(message: { file: Blob; dump?: boolean } | { sql: string }) {
     return new Promise<T>((resolve, reject) => {
       if (closed) {
         throw new Error("Preview closed.");
@@ -233,13 +298,5 @@ async function readSnapshot(
       worker.postMessage({ id, ...message });
     });
   }
-  try {
-    const tables = await send<FileSnapshot["tables"]>({
-      file: new Blob(chunks),
-    });
-    return { tables, query: (sql) => send({ sql }), close };
-  } catch (error) {
-    close();
-    throw error;
-  }
+  return { file: new Blob(chunks), send, close };
 }

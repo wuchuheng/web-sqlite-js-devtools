@@ -18,6 +18,7 @@ import { useDatabaseRevision } from "../../hooks/useDatabaseRevision";
 import { useQueryHistory } from "../../hooks/useQueryHistory";
 import { HistorySidebar } from "./HistorySidebar";
 import { SqlEditor } from "./SqlEditor";
+import { RunFile } from "./RunFile";
 import { QueryResults } from "./QueryResults";
 import "./query.css";
 
@@ -139,6 +140,7 @@ export const QueryTab = ({
           <FiPlay />
           {running ? "Running…" : selected ? "Run selection" : "Run SQL"}
         </button>
+        <RunFile disabled={running || !available} />
         {running && (result?.canStop ?? available) && (
           <button
             type="button"

@@ -225,7 +225,7 @@ module.exports = async ({
   );
   await open();
   await ready("indexed");
-  await change(".db-search input", "grid");
+  await change('.db-search input[aria-label="Filter rows"]', "grid");
   await click(".db-search button", "Apply filter");
   await ready("grid");
   await click(".db-data th button", "Sort by id");

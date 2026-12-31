@@ -177,9 +177,10 @@ async function verify(ctx, out, libraryVersion) {
       [JSON.parse(key)],
     );
     const fileName = "db-" + info.version + ".sqlite3";
-    const exported = await download(fileName, () =>
-      click(".db-masthead button", "Export"),
-    );
+    const exported = await download(fileName, async () => {
+      await click(".db-masthead button", "Export");
+      await click(".database-export button", "SQLite3");
+    });
     const copy = new DatabaseSync(exported, { readOnly: true });
     try {
       const rows = copy.prepare("SELECT message FROM logs ORDER BY id").all();
@@ -194,6 +195,29 @@ async function verify(ctx, out, libraryVersion) {
       console.log("PASS exported", fileName, "with both committed rows");
     } finally {
       copy.close();
+    }
+    if (
+      info.libraryVersion
+      && (await off("typeof window.sqlite.db.export==='function'"))
+    ) {
+      await click(".db-masthead button", "Export");
+      const sql = await download("db-" + info.version + ".sql", () =>
+        click(".database-export button", "SQL"),
+      );
+      const restored = new DatabaseSync(":memory:");
+      try {
+        restored.exec(fs.readFileSync(sql, "utf8"));
+        assert.deepEqual(
+          restored
+            .prepare("SELECT message FROM logs ORDER BY id")
+            .all()
+            .map((row) => row.message),
+          [token, external],
+        );
+      } finally {
+        restored.close();
+      }
+      console.log("PASS restored database SQL");
     }
     if (secondDB) {
       const sibling = "document.querySelector('.db-branch a[title=second]')";

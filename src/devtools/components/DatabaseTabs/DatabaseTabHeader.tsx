@@ -1,5 +1,15 @@
+import { ActionMenu } from "../Sidebar/ActionMenu";
+import { RunFile } from "../QueryTab/RunFile";
+import { copyText } from "../TablesTab/SchemaDDLView";
 import { useEffect, useState } from "react";
-import { NavLink, Outlet, useParams, useMatch, Link } from "react-router-dom";
+import {
+  useNavigate,
+  NavLink,
+  Outlet,
+  useParams,
+  useMatch,
+  Link,
+} from "react-router-dom";
 import {
   FiGrid,
   FiTerminal,
@@ -10,8 +20,12 @@ import {
 } from "react-icons/fi";
 import { OpenedDBList } from "../OpenedDBList";
 import { useDatabases } from "../../contexts/DatabaseRefreshContext";
-import { databaseLabel, databaseTooltip } from "../../utils/databaseNames";
-import { exportCurrent } from "../../services/databaseService";
+import {
+  databaseName,
+  databaseLabel,
+  databaseTooltip,
+} from "../../utils/databaseNames";
+import { DatabaseExport } from "./DatabaseExport";
 import { observeMigration } from "../../services/inspectionSession";
 import { useExplorer } from "../TablesTab/ExplorerContext";
 import { objectKey, objectPath } from "../TablesTab/explorer";
@@ -64,40 +78,81 @@ export const DatabaseTabs = () => {
 };
 
 function Session({ targetId }: { targetId: string }) {
-  const { target, unavailable, error, retry, state } = useDatabases();
-  const { info } = useExplorer();
+  const { target, unavailable, error, retry, state, queryRunning } =
+    useDatabases();
+  const {
+    info,
+    databaseMenu,
+    setDatabaseMenu,
+    editing: rowEditing,
+    refresh,
+  } = useExplorer();
+  const navigate = useNavigate();
+  const closeMenu = () => setDatabaseMenu(undefined);
+  const [copied, setCopied] = useState("");
+  useEffect(() => setCopied(""), [databaseMenu]);
   const current = info.error ? null : info.data;
   const missingVersion =
     current || info.unsupported || info.error ? "Unavailable" : "…";
-  const [saving, setSaving] = useState(false);
-  const [failure, setFailure] = useState("");
+  const [exporting, setExporting] = useState(false);
   useEffect(() => {
     if (target && current) {
       observeMigration(target, current.version, current.mode);
     }
   }, [target, current]);
-  async function download() {
-    if (!target || saving) {
-      return;
-    }
-    setSaving(true);
-    setFailure("");
-    try {
-      const result = await exportCurrent(target);
-      if (!result.success) {
-        setFailure(result.error || "Export failed.");
-      }
-    } catch (error) {
-      setFailure(String(error));
-    } finally {
-      setSaving(false);
-    }
+  function download() {
+    closeMenu();
+    setExporting(true);
   }
   const editing = useMatch("/openedDB/:targetId/query");
   return (
     <section className="db-session">
       {target && (
         <>
+          {databaseMenu?.id === targetId && (
+            <ActionMenu
+              x={databaseMenu.x}
+              y={databaseMenu.y}
+              label={"Database actions for " + databaseLabel(target)}
+              close={closeMenu}
+            >
+              <button
+                disabled={queryRunning}
+                onClick={() => {
+                  closeMenu();
+                  if (!editing) {
+                    navigate("/openedDB/" + targetId + "/query");
+                  }
+                }}
+              >
+                Open Query
+              </button>
+              <RunFile
+                disabled={queryRunning || rowEditing}
+                onClose={closeMenu}
+              />
+              <hr />
+              <button
+                onClick={async () =>
+                  setCopied(await copyText(databaseName(target)))
+                }
+              >
+                Copy Database Name
+              </button>
+              <button onClick={download}>Export Database…</button>
+              <hr />
+              <button
+                disabled={rowEditing}
+                onClick={() => {
+                  closeMenu();
+                  refresh();
+                }}
+              >
+                Refresh Database
+              </button>
+              <small role="status">{copied}</small>
+            </ActionMenu>
+          )}
           <header className="db-masthead">
             <strong title={databaseTooltip(target)}>
               {databaseLabel(target)}
@@ -138,18 +193,14 @@ function Session({ targetId }: { targetId: string }) {
             </div>
             <button
               type="button"
-              disabled={saving}
               onClick={download}
-              title="Export the current SQLite file"
+              title="Export the current database"
             >
-              <FiDownload /> {saving ? "Saving…" : "Export"}
+              <FiDownload /> Export
             </button>
           </header>
-          {failure && (
-            <div className="db-alert" role="alert">
-              {failure}
-              <button onClick={() => setFailure("")}>Dismiss</button>
-            </div>
+          {exporting && (
+            <DatabaseExport target={target} close={() => setExporting(false)} />
           )}
           {info.error && (
             <div className="db-alert" role="alert">

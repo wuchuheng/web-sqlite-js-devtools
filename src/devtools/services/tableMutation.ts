@@ -12,6 +12,8 @@ export type Change = {
   params: SqlValue[];
 };
 
+type DropTable = Omit<Change, "params" | "sql"> & { drop: true };
+
 function encode(value: SqlValue) {
   if (typeof value === "bigint") {
     // Earlier debug loggers cannot JSON-encode bigint. The reviewed SQL
@@ -31,7 +33,9 @@ function encode(value: SqlValue) {
 // the transaction, including a trigger that ignores the requested operation.
 export async function mutate(
   target: DatabaseTarget,
-  change: Omit<Change, "params"> & { params: ReturnType<typeof encode>[] },
+  change:
+    | DropTable
+    | (Omit<Change, "params"> & { params: ReturnType<typeof encode>[] }),
 ) {
   const registry = window as unknown as Record<
     symbol,
@@ -43,13 +47,10 @@ export async function mutate(
       target.instanceId,
     );
   const db = resolve();
-  const stale = "The database changed. Refresh and review this row again.";
+  const stale = "The database changed. Refresh and review the change again.";
   if (!db?.transaction) {
     return stale;
   }
-  const params = change.params.map((value) =>
-    value && typeof value === "object" ? Uint8Array.from(value.bytes) : value,
-  );
   try {
     await db.transaction(async (tx) => {
       if (resolve() !== db) {
@@ -80,6 +81,35 @@ export async function mutate(
       ) {
         throw new Error(stale);
       }
+      if ("drop" in change) {
+        // DROP TABLE may cascade into unrelated rows, even without a DELETE statement.
+        const [child] = await tx.query<{ name: string }>(
+          `SELECT s.name FROM main.sqlite_schema s, pragma_foreign_key_list(s.name,'main') f
+            WHERE s.type='table' AND s.name<>? AND f."table"=? COLLATE NOCASE LIMIT 1`,
+          [change.table, change.table],
+          auto,
+        );
+        if (child) {
+          throw new Error(
+            "Cannot delete this table. It is referenced by " + child.name + ".",
+          );
+        }
+        if (resolve() !== db) {
+          throw new Error(stale);
+        }
+        await tx.exec(
+          'DROP TABLE main."' + change.table.replaceAll('"', '""') + '"',
+        );
+        if (resolve() !== db) {
+          throw new Error(stale);
+        }
+        return;
+      }
+      const params = change.params.map((value) =>
+        value && typeof value === "object"
+          ? Uint8Array.from(value.bytes)
+          : value,
+      );
       const result = await tx.exec(change.sql, params);
       const changed =
         result?.changes
@@ -108,14 +138,14 @@ export async function mutate(
 export async function applyTableChange(
   selection: DatabaseTarget,
   revision: number,
-  change: Change,
+  change: Change | DropTable,
 ) {
   if (
     currentSelection(selection) !== selection
     || selectedRevision(selection, change.table) !== revision
   ) {
     throw new Error(
-      "The selection changed. Refresh and review this row again.",
+      "The selection changed. Refresh and review the change again.",
     );
   }
   let failure;
@@ -123,7 +153,12 @@ export async function applyTableChange(
     failure = await inspectedWindowBridge.execute({
       options: { database: selection },
       func: mutate,
-      args: [selection, { ...change, params: change.params.map(encode) }],
+      args: [
+        selection,
+        "drop" in change
+          ? change
+          : { ...change, params: change.params.map(encode) },
+      ],
     });
   } catch {
     throw new Error(

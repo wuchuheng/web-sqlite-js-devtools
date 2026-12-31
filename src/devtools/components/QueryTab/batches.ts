@@ -82,6 +82,15 @@ export class RowBatches {
     return result;
   }
 
+  async *readBatches(signal: AbortSignal) {
+    for (const batch of this.batches) {
+      signal.throwIfAborted();
+      const rows = await decode(batch);
+      signal.throwIfAborted();
+      yield rows;
+    }
+  }
+
   async export(
     columns: string[],
     format: "csv" | "json",

@@ -56,6 +56,31 @@ The panel listens to `db.onChange`. When a commit identifies its tables, writes 
 
 Editing pauses refresh automatically. If a relevant commit arrives, the panel preserves your draft and disables saving. Copy any values you need before you cancel. With auto refresh on, cancelling loads the current rows. With it off, use **Refresh rows**.
 
+**Refresh rows** reloads the current grid. If you leave a changed row, choose **Stay** to keep editing or **Discard changes** to leave.
+
+## Work from the sidebar
+
+**Find objects** stays visible in the expanded sidebar. Type to filter objects in expanded databases. Press Escape to clear the search.
+
+Right-click the current database or choose its **⋯** button to open Query, run a SQL file, copy the database name, export the active database as SQLite3 or SQL or refresh this database. Select another database first to use its database actions.
+
+Each table, view, index and trigger has its own **⋯** button and right-click menu. **View DDL**, **Copy Name** and **Copy DDL** use the loaded catalog without running SQL. A paused catalog may contain an older definition.
+
+- Choose **Open Table** or **Open View** to browse rows. **View Schema** opens the grid with its column details. **Refresh rows** appears for the displayed grid.
+- **Copy SELECT** copies a quoted, 50-row preview query without opening the editor.
+
+- For a table or view in the current database, **Open SELECT in Query** appends and selects a 50-row preview statement. Your draft stays in place. Choose **Run SQL** when ready.
+- For an ordinary table in the current database, **Export all rows…** saves a snapshot as **XLSX**, **SQL** or **JSON**. It includes every row regardless of grid filters, pagination and the Query preview limit. You can cancel before download.
+- **Delete Table…** shows the database, version and table before you confirm. Cancel is selected by default. Deleting removes all rows, indexes and triggers on that table. Other tables with foreign keys pointing to it block deletion. Check dependent views and scripts before confirming.
+
+Choose **SQL** to recreate the table and its rows in a database where that table does not yet exist. The script leaves out separate indexes, triggers and related tables. Use the database's **Export** button for a full SQLite backup. **XLSX** creates an Excel workbook with one sheet and a header row. Large integers and binary values are written as text. For more than 1,048,575 data rows or cells longer than 32,767 characters, choose SQL or JSON. Choose **JSON** when you need to keep large integers and binary data in a typed format.
+
+## Run a local SQL file
+
+In the current database menu or **Query**, choose **Run SQL File…** and select one UTF-8 `.sql` file up to 1 MiB. Review the script, database, frame and migration. **Test on copy** optionally checks the script against a temporary copy. Only the named **Run on** button executes it on the live database.
+
+SQLite follows the transactions in your script. Earlier commits may survive a later error or interruption. Check the database before retrying. Your editor and previous results stay intact. File SQL stays out of Query History and can appear in Log.
+
 ## Work with large results
 
 See the [native panel tests and measurements](scripts/e2e/2026-12-28-beta2.md) for the 100,000-row and 10-million-row cases.
@@ -98,7 +123,7 @@ Serve the app in a secure, cross-origin isolated context. Open a database with `
 | Duplicate column names, empty result headers and write metadata | Limited by object rows | Preserved     | Preserved            |
 | Version history, development releases and isolated seed preview | Unavailable            | Available     | Available            |
 | Stream rows, Explain and Stop                                   | Unavailable            | Unavailable   | Available            |
-| Header **Export**                                               | Physical file          | Physical file | Independent snapshot |
+| Header **Export** → **SQLite3**                                               | Physical file          | Physical file | Independent snapshot |
 
 The standalone extension built from this checkout uses `web-sqlite-js@2.6.0` for its own offscreen log database. The published SDK `web-sqlite-js-devtools@2.0.1` uses its host's connection. On older connections, its migration tools may still suggest installing `2.4.0-beta.1`. Use the current library in a test copy of your app and [check the storage layout](#inspect-and-download-files) before upgrading.
 
@@ -126,7 +151,12 @@ For changes, use the **Development tools** wrench in **Migrations**. These actio
 
 An explicit SQLite preview copies one file in bounded chunks. Files above 32 MiB use random reads from the captured Blob. The full copy still takes time and browser storage. Browse **Tables**, run a SELECT in **Query** and inspect this preview's queries in **Log**. Close and reopen the preview to read a newer copy. Queries stop at 1,000 rows or 8 MiB. For a large binary value, select its length or download the original file. Text and image previews have separate limits.
 
-The header's **Export** saves the active main database as `<name>-<version>.sqlite3`. It uses the library's independent `db.export()` snapshot when available. The download button beside an OPFS entry saves the physical file under its original name. **Pause writes for physical file downloads**, including header exports on older libraries without `db.export()`. Save metadata and historical versions separately if you need them.
+Choose **Export** in the header or **⋯ → Export Database…** on the current database. Both use the active main database even while you browse an older migration.
+
+- **SQLite3** saves `<name>-<version>.sqlite3`. It uses the library's independent `db.export()` snapshot when available. Choose this format for a full backup.
+- **SQL** converts one `db.export()` snapshot to `<name>-<version>.sql`. Run it in an empty SQLite database to recreate tables, rows, indexes, views and triggers. For scripts over the panel's 1 MiB limit, use the SQLite CLI. Choose SQLite3 if the library lacks snapshot export or a virtual table needs a physical backup, including external-content and contentless FTS tables.
+
+The download button beside an OPFS entry saves the physical file under its original name. **Pause writes for physical file downloads**, including header exports on older libraries without `db.export()`. Save metadata and historical versions separately if you need them.
 
 In application code, `web-sqlite-js@2.6.0` offers two ways to save the active main database. Call either method after the transaction finishes.
 

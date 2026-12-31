@@ -179,6 +179,10 @@ async function main() {
     if (process.argv.length > 2) {
       suites.push(
         "binary",
+        "actions",
+        "delete-table",
+        "files",
+        "export-table",
         "scale",
         "endurance",
         "deep-query",

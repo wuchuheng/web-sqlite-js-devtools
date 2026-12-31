@@ -138,7 +138,6 @@ module.exports = async ({
       "second group in both lists",
       "!!document.querySelector('aside a[title=item_100]') && !!document.querySelector('.db-inventory button[title=item_100]')",
     );
-    await click("aside button", "Find objects");
     await change("aside input[aria-label='Find objects']", "item_999");
     await openTable("item_999");
     await waitLabel("last table", row + "==='42'");

@@ -16,7 +16,7 @@ The runner opens a temporary Chromium profile, serves the pinned npm library on 
 # Run selected suites on an existing production build
 node scripts/e2e/run.cjs tables query snapshot logs storage
 node scripts/e2e/run.cjs database-motion
-node scripts/e2e/run.cjs refresh
+node scripts/e2e/run.cjs refresh actions delete-table files export-table
 node scripts/e2e/run.cjs logs reconnect
 
 # Compare another unpacked extension
@@ -55,6 +55,8 @@ node scripts/e2e/opfs-recovery.cjs
 
 The recovery test delays one flush in its own disposable database. It requires the 2.4.0-beta.2 library. The stand-alone soak commits a balanced transaction, verifies the sum, waits for the corresponding log entry and checks worker counts every 30 seconds. It reloads at the end. Keep this separate from the 100 reloads, 100,000 log queries and 1,000 connection cycles of the full endurance suite. The CPU setting applies to the DevTools target. The heap option sets V8 old space and does not limit total browser memory.
 
+The object action suites run on request. `actions` checks scoped refresh, draft protection and clipboard actions. `delete-table` covers cancellation, incoming foreign keys, replacement and confirmed deletion. `files` supplies browser File objects to the picker input and checks SELECT insertion, test copies, live execution and target changes. `export-table` reads the downloaded files and checks snapshot consistency, cancellation and connection replacement.
+
 ## What counts as a pass
 
 | Area                | Workload and assertions                                                                                                                                                                                                                                                                                                                                                    |
@@ -64,7 +66,7 @@ The recovery test delays one flush in its own disposable database. It requires t
 | Query               | Compare a direct app query with a console query without LIMIT. Check 9,999, 10,000 and 10,001 rows, warning text, all 10,000 JSON rows, page reset, duplicate names, Unicode, NULL, blob and signed 64-bit maximum. Scroll across a 96-column query and change pages.                                                                                                      |
 | OPFS                | Check a 1,000-row capped result from a 100,000-row view, middle and corner values, the 8 MiB limit, rejected DELETE, interruption of a 100,000 × 100,000 cross join, successful recovery, and opening an old preview log entry. Read a 34,177,024-byte SQLite file by range, then open metadata.                                                                           |
 | Live logs           | Execute 640 sequential application queries. Confirm latest and earliest retained SQL, eviction at 500, expansion, scroll back, source and text filters, two arrivals while paused, resume and clear.                                                                                                                                                                       |
-| Versions and export | Preview a delete without changing the live data. Create a development version, verify the recorded migration and seed, select another history entry, then export the active SQLite file. Independently check the filename, `PRAGMA integrity_check`, row count, arithmetic and migration results with Node SQLite. Roll back and verify the second database stayed intact. |
+| Versions and export | Preview a delete without changing the live data. Create a development version, verify the recorded migration and seed, select another history entry, then export the active SQLite file and restore its SQL dump into an empty database. Independently check the filename, `PRAGMA integrity_check`, row count, arithmetic and migration results with Node SQLite. Roll back and verify the second database stayed intact. |
 
 The fixed 1320 × 722 panel has regression limits for mounted content. Tables must mount at most 9,600 data cells for the wide page. Wide Query must mount fewer than 50 rows, OPFS at most 100, live Log at most 100 and preview Log fewer than 40. These project-specific limits allow overscan. Exceeding one records a failure and lets later scenarios finish. Incorrect values, missing actions or timeouts abort the run. Unexpected console errors, network failures and uncaught exceptions fail the run.
 
