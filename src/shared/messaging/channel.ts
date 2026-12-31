@@ -48,10 +48,17 @@ export function readReport(event: Event): PageMessage | undefined {
     };
   }
   if (message?.type === "changed" && isInstance(message)) {
+    const tables = "tables" in message ? message.tables : null;
     return {
       type: "changed",
       name: message.name,
       instanceId: message.instanceId,
+      tables:
+        Array.isArray(tables)
+        && tables.length > 0
+        && tables.every((name) => typeof name === "string" && name.length > 0)
+          ? tables
+          : null,
     };
   }
   if (

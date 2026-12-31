@@ -20,6 +20,14 @@ interface Explorer {
   loading: boolean;
   error: string | null;
   revision: number;
+  rowRevision: number;
+  liveRevision: number;
+  autoRefresh: boolean;
+  enabled: boolean;
+  toggleAutoRefresh: () => void;
+  dirty: boolean;
+  editing: boolean;
+  setEditing: (editing: boolean) => void;
   refresh: () => void;
   open: (item: SchemaObject) => void;
   close: (item: SchemaObject) => void;
@@ -34,12 +42,43 @@ export const useExplorer = () => {
   return value;
 };
 
+const preference = import.meta.env?.SQLITE_SDK
+  ? "web-sqlite-devtools:auto-refresh"
+  : "panel-auto-refresh";
+
+function readAutoRefresh() {
+  try {
+    return window.localStorage.getItem(preference) !== "false";
+  } catch {
+    return true;
+  }
+}
+
 export function ExplorerProvider({ children }: { children: ReactNode }) {
   const { target } = useDatabases();
   const id = target ? databaseId(target) : "";
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const revision = useDatabaseRevision(target);
+  const key = routeKey(pathname);
+  const [enabled, setEnabled] = useState(readAutoRefresh);
+  const [editing, setEditing] = useState(false);
+  const schema = useDatabaseRevision(target, null);
+  // Freeze both requests while reading a paused grid or editing a row.
+  const [held, setHeld] = useState<{
+    id: string;
+    key: string;
+    schema: number;
+    rows: number;
+  }>();
+  const revision = held?.schema ?? schema;
+  const toggleAutoRefresh = () => {
+    setEnabled(!enabled);
+    try {
+      window.localStorage.setItem(preference, String(!enabled));
+    } catch {
+      // Keep the preference for this session when storage is unavailable.
+    }
+  };
   const [manual, setManual] = useState(0);
   const [tabs, setTabs] = useState<string[]>([]);
   const { data, isLoading, error } = useInspectedWindowRequest(
@@ -53,8 +92,20 @@ export function ExplorerProvider({ children }: { children: ReactNode }) {
   );
 
   const objects = !error && data?.id === id ? data.objects : [];
-  const key = routeKey(pathname);
   const selected = objects.find((item) => objectKey(item) === key);
+  const grid = selected?.type === "table" || selected?.type === "view";
+  const autoRefresh = !grid || (enabled && !editing);
+  const scope =
+    selected?.type === "table" && !selected.indirect
+      ? selected.name
+      : undefined;
+  const rows = useDatabaseRevision(target, grid ? scope : null);
+  if (autoRefresh && held) {
+    setHeld(undefined);
+  }
+  if (!autoRefresh && (held?.id !== id || held.key !== key)) {
+    setHeld({ id, key, schema, rows });
+  }
   useEffect(() => setTabs([]), [id]);
   useEffect(() => {
     if (selected) {
@@ -83,7 +134,18 @@ export function ExplorerProvider({ children }: { children: ReactNode }) {
         loading: isLoading || !!(target && !error && id !== data?.id),
         error,
         revision: revision + manual,
-        refresh: () => setManual((n) => n + 1),
+        liveRevision: schema + manual,
+        rowRevision: (held?.rows ?? rows) + manual,
+        autoRefresh,
+        enabled,
+        toggleAutoRefresh,
+        dirty: !!held && held.rows !== rows,
+        editing,
+        setEditing,
+        refresh: () => {
+          setHeld(undefined);
+          setManual((n) => n + 1);
+        },
         open,
         close,
       }}

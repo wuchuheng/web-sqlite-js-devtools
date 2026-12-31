@@ -66,10 +66,10 @@ export const DatabaseTabs = () => {
 
 function Session({ targetId }: { targetId: string }) {
   const { target, unavailable, error, retry, state } = useDatabases();
-  const { revision } = useExplorer();
+  const { liveRevision } = useExplorer();
   const info = useInspectedWindowRequest(
     () => getDatabaseInfo(target),
-    [targetId, revision],
+    [targetId, liveRevision],
     null,
     { enabled: !!target },
   );

@@ -1,10 +1,15 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { FiChevronRight, FiDatabase } from "react-icons/fi";
 import type { DatabaseTarget } from "@/shared/messages";
 import { useDatabases } from "../../contexts/DatabaseRefreshContext";
+import { useDatabaseRevision } from "../../hooks/useDatabaseRevision";
 import { useInspectedWindowRequest } from "../../hooks/useInspectedWindowRequest";
-import { getDatabaseOverview } from "../../services/databaseService";
+import {
+  getDatabaseOverview,
+  type DatabaseOverview,
+} from "../../services/databaseService";
+import { selectedRevision } from "../../services/inspectionSession";
 import {
   databaseId,
   databaseLabel,
@@ -44,12 +49,40 @@ function DatabaseBranch({
   const explorer = useExplorer();
   // Only the selected connection supplies change notifications. Refresh other
   // connections on expansion or a manual refresh without switching selection.
+  const live = active && expanded && explorer.autoRefresh;
+  const revision = useDatabaseRevision(live ? db : null);
+  const previous = useRef<(DatabaseOverview & { revision: number }) | null>(
+    null,
+  );
+  const refresh = active ? explorer.revision : manual;
+  useEffect(() => {
+    previous.current = null;
+  }, [id, expanded, active, refresh]);
   const overview = useInspectedWindowRequest(
-    () => getDatabaseOverview(db, expanded),
-    [id, expanded, active, active ? explorer.revision : manual],
+    async () => {
+      const last = previous.current;
+      if (last && active && expanded && !live) {
+        return { success: true, data: last };
+      }
+      const start = selectedRevision(db);
+      const result = await getDatabaseOverview(
+        db,
+        expanded,
+        live && last ? last : undefined,
+      );
+      return {
+        ...result,
+        data: result.data && { ...result.data, revision: start },
+      };
+    },
+    [id, expanded, active, refresh, revision],
     null,
     { enabled: !leaving },
   );
+  // Reuse only responses accepted by the request hook's generation check.
+  useEffect(() => {
+    previous.current = overview.error ? null : overview.data;
+  }, [overview.data, overview.error]);
   useEffect(() => {
     if (active) {
       setExpanded(true);

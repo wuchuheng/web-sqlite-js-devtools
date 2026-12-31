@@ -1,6 +1,11 @@
 import { deepEqual, equal, match, ok } from "node:assert/strict";
 import { test } from "node:test";
-import type { DatabaseTarget, TabState } from "../shared/messages";
+import type {
+  ChangeMessage,
+  DatabaseTarget,
+  TabState,
+} from "../shared/messages";
+import type { DatabaseChange } from "../types/DB";
 import { portName } from "./operations";
 
 type Reply = { id: number; result?: unknown; error?: string; stale?: boolean };
@@ -13,6 +18,7 @@ function panel(url = panelURL, id = "local", name = portName) {
   let reply: (value: Reply) => void;
   let sequence = 0;
   const states: TabState[] = [];
+  const changes: ChangeMessage[] = [];
   const port = {
     sender: { id, url },
     name,
@@ -22,15 +28,18 @@ function panel(url = panelURL, id = "local", name = portName) {
     },
     onMessage: { addListener: (fn: typeof receive) => (receive = fn) },
     onDisconnect: { addListener: (fn: typeof close) => (close = fn) },
-    postMessage(message: TabState | Reply) {
+    postMessage(message: TabState | Reply | ChangeMessage) {
       const value = JSON.parse(JSON.stringify(message));
       if ("id" in message) {
         reply(value);
+      } else if ("type" in message) {
+        changes.push(value);
       } else {
         states.push(value);
       }
     },
     states,
+    changes,
     close: () => close(),
     request(database: DatabaseTarget, operation: string, ...args: unknown[]) {
       return new Promise<Reply>((resolve) => {
@@ -57,12 +66,17 @@ test("only the bundled panel can address a live offscreen instance and its own f
   });
   let subscriptions = 0;
   const writes: string[] = [];
+  const changes = new Map<string, (change?: DatabaseChange) => void>();
   const database = (name: string) => ({
     query: async () => [{ file: "/" + name + "/versions/0.0.0.sqlite3" }],
     exec: async () => ({ changes: writes.push(name) }),
     onLog() {
       subscriptions++;
       return () => subscriptions--;
+    },
+    onChange(notify: (change?: DatabaseChange) => void) {
+      changes.set(name, notify);
+      return () => changes.delete(name);
     },
   });
   const open = () => {
@@ -82,6 +96,13 @@ test("only the bundled panel can address a live offscreen instance and its own f
   const second = panel();
   const [a, b] = first.states[0].databases;
   equal(subscriptions, 2);
+  changes.get("a")!({ tables: ["todos", "tags"] });
+  changes.get("b")!();
+  deepEqual(first.changes, [
+    { ...a, type: "changed", tables: ["todos", "tags"] },
+    { ...b, type: "changed", tables: null },
+  ]);
+  deepEqual(second.changes, first.changes);
   const exec = (target: DatabaseTarget) =>
     first.request(
       target,
@@ -111,6 +132,7 @@ test("only the bundled panel can address a live offscreen instance and its own f
   equal(subscriptions, 2);
   second.close();
   equal(subscriptions, 0);
+  equal(changes.size, 0);
   equal(
     Reflect.get(page, Symbol.for("web-sqlite-devtools.resolve")),
     undefined,

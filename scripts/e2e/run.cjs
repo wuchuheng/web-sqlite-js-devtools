@@ -168,7 +168,14 @@ async function main() {
         streamCompression: "gzip",
       });
     }
-    const suites = ["tables", "query", "snapshot", "logs", "storage"];
+    const suites = [
+      "tables",
+      "refresh",
+      "query",
+      "snapshot",
+      "logs",
+      "storage",
+    ];
     if (process.argv.length > 2) {
       suites.push(
         "binary",

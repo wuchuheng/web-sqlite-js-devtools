@@ -100,7 +100,7 @@ export async function applyTableChange(
 ) {
   if (
     currentSelection(selection) !== selection
-    || selectedRevision(selection) !== revision
+    || selectedRevision(selection, change.table) !== revision
   ) {
     throw new Error(
       "The selection changed. Refresh and review this row again.",

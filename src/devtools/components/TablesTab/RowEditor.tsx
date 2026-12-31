@@ -184,10 +184,11 @@ export function useRowEditor(
   const stale =
     draft
     && (draft.generation !== generation
+      || draft.revision !== selectedRevision(target, table)
       || draft.selection !== currentSelection(target));
   const problem =
     stale && !saving
-      ? "The database changed. Cancel and review a fresh row."
+      ? "Data changed. Copy your draft before cancelling."
       : error;
   const start = (original?: Row) => {
     const selection = currentSelection(target);
@@ -196,7 +197,7 @@ export function useRowEditor(
     }
     setDraft({
       selection,
-      revision: selectedRevision(selection),
+      revision: selectedRevision(selection, table),
       generation,
       schema,
       original,
@@ -250,8 +251,8 @@ export function useRowEditor(
   return {
     locked,
     canEdit,
-    inserting: !!draft && !draft.original && !stale,
-    editing: (row: Row) => draft?.original === row && !stale,
+    inserting: !!draft && !draft.original,
+    editing: (row: Row) => draft?.original === row,
     edit: (row: Row, position: number) =>
       canEdit
       && (editableRow(schema.columns, row) ? (

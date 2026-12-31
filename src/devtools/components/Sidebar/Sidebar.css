@@ -172,7 +172,7 @@
 
 .db-sidebar .db-tools {
   container-type: inline-size;
-  padding: 7px 9px;
+  padding-inline: 9px;
   gap: 4px;
 }
 

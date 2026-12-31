@@ -36,7 +36,7 @@ export const Sidebar = ({
   onThemeToggle,
 }: SidebarProps) => {
   const { state, target } = useDatabases();
-  const { objects, selected, open, refresh } = useExplorer();
+  const { objects, selected, open, refresh, editing } = useExplorer();
   const [width, setWidth] = useState(216);
   const [manual, setManual] = useState(0);
   const [search, setSearch] = useState<string | null>(null);
@@ -104,6 +104,7 @@ export const Sidebar = ({
                 className="db-icon"
                 title="Refresh structure and rows"
                 aria-label="Refresh structure and rows"
+                disabled={editing}
                 onClick={() => {
                   setManual((value) => value + 1);
                   refresh();

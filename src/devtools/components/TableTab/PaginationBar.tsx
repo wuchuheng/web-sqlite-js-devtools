@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import {
   FiChevronsLeft,
   FiChevronsRight,
@@ -16,6 +16,12 @@ interface PaginationBarProps {
   onPageChange: (page: number) => void;
   onLimitChange: (limit: number) => void;
   onRefresh: () => void;
+  autoRefresh?: {
+    enabled: boolean;
+    editing: boolean;
+    dirty: boolean;
+    toggle: () => void;
+  };
 }
 
 export const PaginationBar = ({
@@ -26,7 +32,28 @@ export const PaginationBar = ({
   onPageChange,
   onLimitChange,
   onRefresh,
+  autoRefresh,
 }: PaginationBarProps) => {
+  const footer = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const bar = footer.current;
+    const panel = bar?.closest<HTMLElement>(".devtools-panel");
+    if (!bar || !panel) {
+      return undefined;
+    }
+    // Pagination can wrap when the schema pane narrows the grid.
+    const observer = new ResizeObserver(([entry]) => {
+      panel.style.setProperty(
+        "--pagination-height",
+        entry.borderBoxSize[0].blockSize + "px",
+      );
+    });
+    observer.observe(bar, { box: "border-box" });
+    return () => {
+      observer.disconnect();
+      panel.style.removeProperty("--pagination-height");
+    };
+  }, []);
   const last = Math.max(0, Math.ceil(total / limit) - 1);
   const [entry, setEntry] = useState(String(page + 1));
   useEffect(() => setEntry(String(page + 1)), [page]);
@@ -58,7 +85,7 @@ export const PaginationBar = ({
   );
 
   return (
-    <footer className="db-pagination">
+    <footer ref={footer} className="db-pagination">
       <button
         type="button"
         className="db-icon"
@@ -69,9 +96,36 @@ export const PaginationBar = ({
       >
         <FiRefreshCw />
       </button>
+      {autoRefresh && (
+        <>
+          <button
+            type="button"
+            role="switch"
+            className="db-auto-refresh"
+            aria-label="Auto refresh"
+            aria-checked={autoRefresh.enabled}
+            disabled={autoRefresh.editing}
+            title={
+              autoRefresh.editing
+                ? "Paused while editing"
+                : "Refresh rows when data changes"
+            }
+            onClick={autoRefresh.toggle}
+          >
+            <span aria-hidden="true" />
+            {autoRefresh.editing && autoRefresh.enabled
+              ? "Paused"
+              : "Auto refresh"}
+          </button>
+          <span aria-live="polite" className="db-pending">
+            {autoRefresh.dirty && "Data changed"}
+          </span>
+        </>
+      )}
       <span role="status">{pageSummary(total, page, limit)}</span>
       <select
         aria-label="Rows per page"
+        disabled={loading}
         value={limit}
         onChange={(e) => onLimitChange(Number(e.target.value))}
       >

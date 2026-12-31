@@ -37,6 +37,7 @@ export function useGridWindow(
   height: number,
   types?: string[],
   horizontal = false,
+  resetKey: unknown = rows,
 ) {
   const scroll = useRef<HTMLDivElement>(null);
   const stream = typeof rows === "number";
@@ -54,7 +55,7 @@ export function useGridWindow(
     if (!stream && scroll.current) {
       scroll.current.scrollTop = 0;
     }
-  }, [rows, stream]);
+  }, [resetKey, stream]);
   const [viewport, setViewport] = useState({ top: 0, height: 360 });
   const streaming = stream && count > 0;
   useLayoutEffect(() => {

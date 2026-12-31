@@ -12,7 +12,11 @@ import type {
   SqlValue,
 } from "../../types/DB";
 import type { DatabaseTarget } from "@/shared/messages";
-import { currentSelection, receiveChange } from "./inspectionSession";
+import {
+  currentSelection,
+  receiveChange,
+  selectedRevision,
+} from "./inspectionSession";
 
 export type {
   ConsoleResult,
@@ -28,6 +32,8 @@ export type SchemaObject = {
   type: "table" | "view" | "index" | "trigger";
   tableName: string;
   sql: string | null;
+  /** Virtual and shadow tables can change through writes to another table. */
+  indirect?: number;
 };
 
 export type DatabaseOverview = {
@@ -147,6 +153,7 @@ type Target = DatabaseTarget | null | undefined;
 type Command =
   | { type: "objects" }
   | { type: "overview"; includeObjects: boolean }
+  | { type: "counts"; tables: string[] }
   | { type: "storage" }
   | { type: "summary" }
   | { type: "completions" }
@@ -171,6 +178,7 @@ type Command =
 
 type Results = {
   overview: DatabaseOverview;
+  counts: DatabaseOverview["counts"];
   objects: SchemaObject[];
   storage: {
     directory: string;
@@ -263,8 +271,36 @@ export async function inspectDatabase(
     return db.query<Record<string, unknown>>(sql, params);
   };
 
+  const countTables = async (tables: string[]) => {
+    const counts: Record<string, number> = Object.create(null);
+    // Avoid a separate round trip per table and expensive scans of large catalogs.
+    if (tables.length && tables.length <= 32) {
+      const sql = tables
+        .map(
+          (name) =>
+            'SELECT count(*) AS n FROM main."'
+            + name.replaceAll('"', '""')
+            + '"',
+        )
+        .join(" UNION ALL ");
+      try {
+        const rows = await query(sql);
+        tables.forEach((name, i) => {
+          if (Number.isSafeInteger(rows[i]?.n)) {
+            counts[name] = Number(rows[i].n);
+          }
+        });
+      } catch {
+        // A virtual table may require a module that is unavailable on this connection.
+      }
+    }
+    return counts;
+  };
+
   try {
     switch (command.type) {
+      case "counts":
+        return ok(await countTables(command.tables));
       case "console": {
         if (db.devTool?.execute) {
           return ok(await db.devTool.execute(command.sql));
@@ -350,37 +386,20 @@ export async function inspectDatabase(
           });
         }
         const objects = await query(
-          "SELECT type, name, tbl_name AS tableName, sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' ORDER BY type, name COLLATE NOCASE",
+          `SELECT type, name, tbl_name AS tableName, sql,
+             name IN (SELECT name FROM pragma_table_list
+                      WHERE schema='main' AND type IN ('virtual','shadow')) AS indirect
+           FROM main.sqlite_schema WHERE name NOT GLOB 'sqlite_*'
+           ORDER BY type, name COLLATE NOCASE`,
         );
         if (command.type === "objects") {
           return ok(objects);
         }
         const version = (await db.devTool?.getInfo?.())?.version ?? null;
-        const tables = objects.filter(
-          (o) => o.type === "table" && typeof o.name === "string",
-        );
-        const counts: Record<string, number> = Object.create(null);
-        // Avoid a separate round trip per table and expensive scans of large catalogs.
-        if (tables.length && tables.length <= 32) {
-          const sql = tables
-            .map(
-              ({ name }) =>
-                'SELECT count(*) AS n FROM main."'
-                + String(name).replaceAll('"', '""')
-                + '"',
-            )
-            .join(" UNION ALL ");
-          try {
-            const rows = await query(sql);
-            tables.forEach(({ name }, i) => {
-              if (Number.isSafeInteger(rows[i]?.n)) {
-                counts[String(name)] = Number(rows[i].n);
-              }
-            });
-          } catch {
-            // A virtual table may require a module that is unavailable on this connection.
-          }
-        }
+        const tables = objects
+          .filter((o) => o.type === "table" && typeof o.name === "string")
+          .map((o) => String(o.name));
+        const counts = await countTables(tables);
         return ok({ objects, version, counts });
       }
       case "completions": {
@@ -633,10 +652,43 @@ async function request<C extends Command>(
   }
 }
 
-export const getDatabaseOverview = (
+export async function getDatabaseOverview(
   target: DatabaseTarget,
   includeObjects = true,
-) => request(target, { type: "overview", includeObjects });
+  previous?: DatabaseOverview & { revision: number },
+): Promise<ServiceResponse<DatabaseOverview>> {
+  if (
+    !previous
+    || !includeObjects
+    || selectedRevision(target, null) > previous.revision
+  ) {
+    return request(target, { type: "overview", includeObjects });
+  }
+  // Only recount tables that already have a badge, preserving the catalog limit.
+  // Several commits may arrive before the previous request finishes.
+  const tables = previous.objects
+    .filter(
+      (o) =>
+        o.type === "table"
+        && Object.hasOwn(previous.counts, o.name)
+        && selectedRevision(target, o.indirect ? undefined : o.name)
+          > previous.revision,
+    )
+    .map((o) => o.name);
+  if (!tables.length) {
+    return { success: true, data: previous };
+  }
+  const { data, ...status } = await request(target, { type: "counts", tables });
+  if (!data) {
+    return status;
+  }
+  const counts = { ...previous.counts };
+  for (const name of tables) {
+    delete counts[name];
+  }
+  return { ...status, data: { ...previous, counts: { ...counts, ...data } } };
+}
+
 export const getObjects = (target: Target) =>
   request(target, { type: "objects" });
 export const getCompletions = (target: Target) =>

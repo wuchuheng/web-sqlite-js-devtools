@@ -1,4 +1,8 @@
-import type { DatabaseTarget, LogEntryMessage } from "@/shared/messages";
+import type {
+  ChangeMessage,
+  DatabaseTarget,
+  LogEntryMessage,
+} from "@/shared/messages";
 
 let selected: DatabaseTarget | undefined;
 const listeners = new Set<() => void>();
@@ -52,16 +56,40 @@ export function setLogLimit(limit: number) {
   }
 }
 let revision = 0;
+let broadRevision = 0;
+const tableRevisions = new Map<string, number>();
 
-export function receiveChange(target: DatabaseTarget) {
+export function receiveChange(
+  target: DatabaseTarget & Pick<ChangeMessage, "tables">,
+) {
   if (currentSelection(target)) {
     revision++;
+    if (target.tables?.length) {
+      for (const name of target.tables) {
+        tableRevisions.set(name, revision);
+      }
+    } else {
+      broadRevision = revision;
+      tableRevisions.clear();
+    }
     listeners.forEach((notify) => notify());
   }
 }
 
-export function selectedRevision(target?: DatabaseTarget | null) {
-  return currentSelection(target) ? revision : 0;
+/** Omit table for all commits, or pass null for schema and unscoped changes only. */
+export function selectedRevision(
+  target?: DatabaseTarget | null,
+  table?: string | null,
+) {
+  if (!currentSelection(target)) {
+    return 0;
+  }
+  if (table === undefined) {
+    return revision;
+  }
+  return table === null
+    ? broadRevision
+    : (tableRevisions.get(table) ?? broadRevision);
 }
 
 export function currentSelection(target?: DatabaseTarget | null) {
@@ -85,7 +113,8 @@ export function selectTarget(target?: DatabaseTarget | null) {
   }
   // A → B → A must invalidate work still pending from the first selection.
   selected = target ? { ...target } : undefined;
-  revision = 0;
+  revision = broadRevision = 0;
+  tableRevisions.clear();
   migration = undefined;
   replaceEntries();
 }

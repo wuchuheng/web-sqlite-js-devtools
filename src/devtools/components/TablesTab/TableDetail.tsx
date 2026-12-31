@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   FiArrowDown,
@@ -69,7 +69,15 @@ export const TableDetail = () => {
 
 function DataGrid({ name, ddl }: { name: string; ddl: string | null }) {
   const { target } = useDatabases();
-  const { revision, refresh } = useExplorer();
+  const {
+    revision,
+    rowRevision,
+    refresh,
+    setEditing,
+    enabled,
+    toggleAutoRefresh,
+    dirty,
+  } = useExplorer();
   const navigate = useNavigate();
   const [page, setPage] = useState(0);
   const [limit, setLimit] = useState(50);
@@ -106,7 +114,12 @@ function DataGrid({ name, ddl }: { name: string; ddl: string | null }) {
     filter.field,
     limit,
   );
-  const countKey = JSON.stringify([key, schema.data?.stamp?.file, filter]);
+  const countKey = JSON.stringify([
+    key,
+    rowRevision,
+    schema.data?.stamp?.file,
+    filter,
+  ]);
   const pageKey = JSON.stringify([countKey, order, limit, page]);
   const previous = useRef<{
     key: string;
@@ -165,6 +178,7 @@ function DataGrid({ name, ddl }: { name: string; ddl: string | null }) {
     28,
     cols.map((c) => c.type),
     true,
+    JSON.stringify([filter, order, limit, page]),
   );
   const columnProps = (index: number) => ({
     ...grid.column(index),
@@ -175,13 +189,21 @@ function DataGrid({ name, ddl }: { name: string; ddl: string | null }) {
     name,
     schema.data,
     revision,
-    busy || !!error || !!schema.error,
+    busy || dirty || !!error || !!schema.error,
     (operation) => {
       setNotice(operation + " succeeded");
       previous.current = undefined;
       refresh();
     },
   );
+  useLayoutEffect(() => {
+    if (!editor.locked) {
+      return undefined;
+    }
+    setNotice("");
+    setEditing(true);
+    return () => setEditing(false);
+  }, [editor.locked, setEditing]);
   const total = data?.total ?? 0;
   useEffect(() => {
     if (!busy && data && page > 0 && page * limit >= data.total) {
@@ -203,12 +225,19 @@ function DataGrid({ name, ddl }: { name: string; ddl: string | null }) {
       setNotice("Copy failed. Check clipboard access.");
     }
   };
+  // A new page, filter or sort reads live rows, so discard a paused total too.
+  const changePage = (next: number) => {
+    if (dirty) {
+      refresh();
+    }
+    setPage(next);
+  };
   const apply = (value: string) => {
-    setPage(0);
+    changePage(0);
     setFilter({ text: value, field: scope });
   };
   const sort = (column: string) => {
-    setPage(0);
+    changePage(0);
     setOrder(
       order?.column !== column
         ? { column, direction: "asc" }
@@ -236,7 +265,7 @@ function DataGrid({ name, ddl }: { name: string; ddl: string | null }) {
                   };
             setScope(next);
             setFilter({ text: search, field: next });
-            setPage(0);
+            changePage(0);
           }}
         >
           <option value="">All columns</option>
@@ -258,7 +287,7 @@ function DataGrid({ name, ddl }: { name: string; ddl: string | null }) {
               };
               setScope(next);
               setFilter({ text: search, field: next });
-              setPage(0);
+              changePage(0);
             }}
           >
             {operators.map((operator) => (
@@ -308,7 +337,7 @@ function DataGrid({ name, ddl }: { name: string; ddl: string | null }) {
               setScope(undefined);
               setSearch("");
               setFilter({ text: "" });
-              setPage(0);
+              changePage(0);
             }}
           >
             <FiX />
@@ -522,12 +551,18 @@ function DataGrid({ name, ddl }: { name: string; ddl: string | null }) {
             total={total}
             limit={limit}
             loading={busy || editor.locked}
-            onPageChange={setPage}
+            onPageChange={changePage}
             onLimitChange={(n) => {
-              setPage(0);
+              changePage(0);
               setLimit(n);
             }}
             onRefresh={refresh}
+            autoRefresh={{
+              enabled,
+              toggle: toggleAutoRefresh,
+              dirty,
+              editing: editor.locked,
+            }}
           />
         </div>
         {panel && (

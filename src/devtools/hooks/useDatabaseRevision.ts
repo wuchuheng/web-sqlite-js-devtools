@@ -6,6 +6,11 @@ import {
 } from "../services/inspectionSession";
 
 /** Only the selected connection can invalidate the visible explorer. */
-export function useDatabaseRevision(target?: DatabaseTarget | null) {
-  return useSyncExternalStore(subscribeToLogs, () => selectedRevision(target));
+export function useDatabaseRevision(
+  target?: DatabaseTarget | null,
+  table?: string | null,
+) {
+  return useSyncExternalStore(subscribeToLogs, () =>
+    selectedRevision(target, table),
+  );
 }

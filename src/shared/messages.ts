@@ -26,7 +26,10 @@ export type PageSnapshot = {
   error?: string;
   databases: Instance[];
 };
-export type PageChange = Instance & { type: "changed" };
+export type PageChange = Instance & {
+  type: "changed";
+  tables?: readonly string[] | null;
+};
 export type ChangeMessage = PageChange & DatabaseTarget;
 export type PageMessage = PageSnapshot | PageLog | PageChange;
 

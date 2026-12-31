@@ -110,9 +110,14 @@ export function monitorAndNotifyBackground(): () => void {
           }
         }
       });
-      const stopChanges = db.onChange?.(() => {
+      const stopChanges = db.onChange?.((change) => {
         if (active.get(name)?.db === db) {
-          report({ type: "changed", name, instanceId });
+          report({
+            type: "changed",
+            name,
+            instanceId,
+            tables: change?.tables ?? null,
+          });
         }
       });
       active.set(name, {

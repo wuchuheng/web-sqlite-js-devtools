@@ -48,6 +48,14 @@ The list includes open connections in the main page and all accessible frames in
 
 The console runs on the application's connection. **Writes change application data.** The local history keeps up to 50 successful queries per database filename in extension storage. Sites using the same filename can share history. Clear it before sharing a profile. Logs may also include parameter values.
 
+## Control live table updates
+
+**Auto refresh** starts on. Look beside **Refresh rows** at the bottom of **Tables**. Turn it off to hold the current rows. When **Data changed** appears, refresh once or turn the switch back on to catch up. The panel saves your preference locally. **Log** and read-only snapshots work independently.
+
+The panel listens to `db.onChange`. When a commit identifies its tables, writes to another table leave your grid alone. Views, virtual tables and shadow tables can depend on other tables, so they refresh on any commit. The same fallback applies to schema changes, version switches and older libraries that report a commit without table names.
+
+Editing pauses refresh automatically. If a relevant commit arrives, the panel preserves your draft and disables saving. Copy any values you need before you cancel. With auto refresh on, cancelling loads the current rows. With it off, use **Refresh rows**.
+
 ## Work with large results
 
 See the [native panel tests and measurements](scripts/e2e/2026-12-28-beta2.md) for the 100,000-row and 10-million-row cases.

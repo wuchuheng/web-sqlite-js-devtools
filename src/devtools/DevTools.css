@@ -39,6 +39,7 @@
     12px/1.45 Arial,
     "Helvetica Neue",
     sans-serif;
+  --pagination-height: 32px;
   --mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
   --color-gray-100: var(--soft);
   --color-gray-200: var(--line);
@@ -290,7 +291,7 @@
 }
 .db-tools {
   flex: none;
-  padding: 6px 8px;
+  height: var(--pagination-height);
   border-top: 1px solid var(--line);
 }
 .db-tools button {
@@ -942,6 +943,48 @@
   flex: none;
   font-size: 11px;
 }
+.db-auto-refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 23px;
+  white-space: nowrap;
+}
+.db-auto-refresh span {
+  background: var(--muted);
+  border-radius: 10px;
+  padding: 2px;
+  width: 23px;
+}
+.db-auto-refresh span::before {
+  content: "";
+  display: block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--surface);
+}
+.db-auto-refresh[aria-checked="true"]:enabled span {
+  background: var(--brand);
+}
+.db-auto-refresh[aria-checked="true"] span::before {
+  transform: translateX(10px);
+}
+.db-pending:empty {
+  display: none;
+}
+.db-pending {
+  color: var(--brand);
+  font-weight: 600;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .db-auto-refresh span::before {
+    transition: transform 140ms ease-out;
+  }
+  .db-pending {
+    animation: db-arrive 140ms ease-out;
+  }
+}
 .db-pagination div {
   margin-left: auto;
   gap: 0;
@@ -996,7 +1039,7 @@
 .db-notice {
   position: absolute;
   left: 50%;
-  bottom: 42px;
+  bottom: calc(var(--pagination-height) + 10px);
   transform: translateX(-50%);
   padding: 5px 10px;
   border-radius: 5px;

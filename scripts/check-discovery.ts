@@ -3,20 +3,20 @@ import { restoreInspection } from "../src/background/discovery";
 import { tabState } from "../src/background/iconState";
 import { INSPECT, REPORT, readReport } from "../src/shared/messaging/channel";
 import { monitorAndNotifyBackground } from "../src/shared/web-sqlite/monitor";
-import type { PageLog, PageSnapshot } from "../src/shared/messages";
-import type { LogEntry } from "../src/types/DB";
+import type { PageChange, PageLog, PageSnapshot } from "../src/shared/messages";
+import type { DatabaseChange, LogEntry } from "../src/types/DB";
 
 const page = new EventTarget();
 Object.assign(globalThis, { window: page });
 const snapshots: PageSnapshot[] = [];
 const logs: PageLog[] = [];
-const changes: string[] = [];
+const changes: PageChange[] = [];
 page.addEventListener(REPORT, (event) => {
   const message = readReport(event);
   if (message?.type === "snapshot") {
     snapshots.push(message);
   } else if (message?.type === "changed") {
-    changes.push(message.instanceId);
+    changes.push(message);
   } else if (message) {
     logs.push(message);
   }
@@ -24,10 +24,10 @@ page.addEventListener(REPORT, (event) => {
 
 function connection() {
   const callbacks = new Set<(entry: LogEntry) => void>();
-  const watchers = new Set<() => void>();
+  const watchers = new Set<(change?: DatabaseChange) => void>();
   return {
     watchers,
-    onChange(callback: () => void) {
+    onChange(callback: (change?: DatabaseChange) => void) {
       watchers.add(callback);
       return () => watchers.delete(callback);
     },
@@ -67,7 +67,15 @@ first.callbacks.forEach((fn) =>
 );
 assert.deepEqual(logs[1].message, { bind: ["BLOB · 1048576 B"] });
 first.watchers.forEach((fn) => fn());
-assert.deepEqual(changes, [instanceId]);
+const changed = { type: "changed", name, instanceId, tables: null };
+assert.deepEqual(changes, [changed]);
+const tables = ["todos", "my notes", "__proto__"];
+first.watchers.forEach((fn) => fn({ tables }));
+assert.deepEqual(changes[1], { ...changed, tables });
+for (const tables of [undefined, [], "todos", ["todos", 2]]) {
+  const detail = JSON.stringify({ ...changed, tables, frameId: 7 });
+  assert.deepEqual(readReport(new CustomEvent(REPORT, { detail })), changed);
+}
 
 const top = { documentId: "A", frameId: 0, snapshot: last() };
 snapshot({}, "web-sqlite:closed");

@@ -16,6 +16,7 @@ The runner opens a temporary Chromium profile, serves the pinned npm library on 
 # Run selected suites on an existing production build
 node scripts/e2e/run.cjs tables query snapshot logs storage
 node scripts/e2e/run.cjs database-motion
+node scripts/e2e/run.cjs refresh
 
 # Compare another unpacked extension
 EXT=/absolute/path/to/unpacked node scripts/e2e/run.cjs
@@ -26,6 +27,8 @@ TRACE=1 node scripts/e2e/run.cjs
 # Repeat large-file creation in ten clean profiles without extensions
 node scripts/e2e/opfs-control.cjs
 ```
+
+The `refresh` suite checks live and manual refresh, pending changes, stale edits, view dependencies and indirect FTS5 updates. It verifies that a refresh preserves the filter, sort order, page and scroll position. With table-aware notifications, writes to another table must update its sidebar count without reloading the visible grid or invalidating a draft. The application’s SQL log records grid reads.
 
 The `database-motion` suite opens and closes a second database, checks both lists with and without reduced motion, then holds the final exit halfway through and reopens the same name. It checks the live count, row height, opacity, selection and cleanup of the old instance.
 

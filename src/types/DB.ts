@@ -137,10 +137,14 @@ export interface DBInterface {
    */
   onLog(callback: (log: LogEntry) => void): () => void;
 
+  /** Older connections notify without a table list. */
+  onChange?(callback: (change?: DatabaseChange) => void): () => void;
+
   /** Dev tooling APIs for release testing. */
-  onChange?(callback: () => void): () => void;
   devTool: DevTool;
 }
+
+export type DatabaseChange = { tables: readonly string[] | null };
 
 export type transactionCallback<T> = (
   db: Pick<DBInterface, "exec" | "query">,

@@ -37,6 +37,44 @@ import {
   selectTarget,
 } from "./inspectionSession";
 
+test("table revisions retain every touched table until an unscoped change or a new connection", (t) => {
+  const target = {
+    tabId: 1,
+    frameId: 0,
+    documentId: "doc",
+    instanceId: "a",
+    name: "db",
+  };
+  const other = { ...target, instanceId: "b" };
+  selectTarget(target);
+  t.after(() => selectTarget());
+  receiveChange({ ...other, tables: ["users"] });
+  equal(selectedRevision(target), 0);
+  receiveChange({ ...target, tables: ["users", "items"] });
+  receiveChange({ ...target, tables: ["items"] });
+  equal(selectedRevision(target), 2);
+  equal(selectedRevision(target, null), 0);
+  equal(selectedRevision(target, "users"), 1);
+  equal(selectedRevision(target, "items"), 2);
+  equal(selectedRevision(target, "unrelated"), 0);
+  equal(selectedRevision(other, "items"), 0);
+
+  receiveChange({ ...target, tables: null });
+  equal(selectedRevision(target, "users"), 3);
+  equal(selectedRevision(target, "unrelated"), 3);
+  receiveChange({ ...target, tables: ["items"] });
+  equal(selectedRevision(target, "items"), 4);
+  equal(selectedRevision(target, null), 3);
+  equal(selectedRevision(target, "users"), 3);
+  receiveChange(target);
+  equal(selectedRevision(target, "users"), 5);
+  equal(selectedRevision(target, "items"), 5);
+  equal(selectedRevision(target, null), 5);
+  selectTarget(other);
+  selectTarget(target);
+  equal(selectedRevision(target, "items"), 0);
+});
+
 test("only the selected document and live instance receive commands, replies and logs", async (t) => {
   const page = new EventTarget();
   const frame = { tabId: 3, frameId: 4, documentId: "child" };
@@ -451,6 +489,59 @@ test("only the selected document and live instance receive commands, replies and
   equal(runs, 3);
   equal(calls, 0);
   equal(selectedRevision(target), 1);
+  await t.test(
+    "sidebar recounts only affected badges, in one quoted query",
+    async () => {
+      const commands: string[] = [];
+      const names = ["users", 'a"b', "items"];
+      Object.assign(db, {
+        devTool: {
+          execute: async (sql: string) => {
+            commands.push(sql);
+            if (sql.includes("sqlite_schema")) {
+              return {
+                columns: ["name", "type"],
+                rows: names.map((name) => [name, "table"]),
+              };
+            }
+            return {
+              columns: ["n"],
+              rows: sql.split(" UNION ALL ").map((_, i) => [i + 1]),
+            };
+          },
+        },
+      });
+      const initial = (await getDatabaseOverview(target)).data;
+      ok(initial);
+      deepStrictEqual(initial.counts, { users: 1, 'a"b': 2, items: 3 });
+      const before = { ...initial, revision: selectedRevision(target) };
+      commands.length = 0;
+      receiveChange({ ...target, tables: ["unrelated"] });
+      await getDatabaseOverview(target, true, before);
+      equal(commands.length, 0);
+      receiveChange({ ...target, tables: ['a"b'] });
+      receiveChange({ ...target, tables: ["items"] });
+      const next = (await getDatabaseOverview(target, true, before)).data;
+      deepStrictEqual(commands, [
+        'SELECT count(*) AS n FROM main."a""b" UNION ALL SELECT count(*) AS n FROM main."items"',
+      ]);
+      deepStrictEqual(next?.counts, { users: 1, 'a"b': 1, items: 2 });
+      deepStrictEqual(next?.objects, initial.objects);
+      deepStrictEqual(initial.counts, { users: 1, 'a"b': 2, items: 3 });
+
+      names.push(...Array.from({ length: 30 }, (_, i) => "t" + i));
+      commands.length = 0;
+      receiveChange({ ...target, tables: null });
+      const large = (await getDatabaseOverview(target, true, before)).data;
+      ok(large);
+      deepStrictEqual(large.counts, {});
+      const revision = selectedRevision(target);
+      receiveChange({ ...target, tables: ["users"] });
+      await getDatabaseOverview(target, true, { ...large, revision });
+      equal(commands.length, 1);
+      ok(commands[0].includes("sqlite_schema"));
+    },
+  );
   Reflect.deleteProperty(db, "devTool");
   const pending = execSQL(target, "original");
   selectTarget(other);
