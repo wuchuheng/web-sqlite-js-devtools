@@ -1,7 +1,9 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
+const { attach } = require("./browser.cjs");
 const { library } = require("./fixture.cjs");
 module.exports = async ({
+  cdp,
   page,
   panel,
   click,
@@ -90,6 +92,41 @@ module.exports = async ({
   }
   assert.equal(await panel(cell), "1");
   await shot("query-100k");
+
+  const dev = await attach(cdp, "devtools_app.html");
+  const bottom = await dev.evaluate("innerHeight");
+  const editorHeight = "document.querySelector('.sql-editor').offsetHeight";
+  const initialHeight = await panel(editorHeight);
+  const { x, y } = await panel(`(() => {
+    const bar = document.querySelector('.sql-main [role=separator]').getBoundingClientRect();
+    return { x: bar.left + bar.width / 4, y: ${bottom} - innerHeight + bar.top + bar.height / 2 };
+  })()`);
+  const drag = (type, y) =>
+    dev.send("Input.dispatchMouseEvent", {
+      type,
+      x,
+      y,
+      button: "left",
+      buttons: type === "mouseReleased" ? 0 : 1,
+      clickCount: 1,
+    });
+  await drag("mousePressed", y);
+  await drag("mouseMoved", y + 48);
+  await waitLabel("editor expands", `${editorHeight} > ${initialHeight}`);
+  await drag("mouseMoved", bottom - 8);
+  await waitLabel(
+    "first row and pagination stay visible at the lower limit",
+    `(() => {
+      const grid = document.querySelector('.sql-grid');
+      return grid.offsetHeight === parseFloat(getComputedStyle(grid).minHeight)
+        && grid.querySelector('tbody td').getBoundingClientRect().bottom <= grid.getBoundingClientRect().bottom
+        && document.querySelector('.sql-pages').getBoundingClientRect().bottom <= innerHeight;
+    })()`,
+  );
+  await drag("mouseMoved", y - 48);
+  await drag("mouseReleased", y - 48);
+  await waitLabel("editor minimum", `${editorHeight} === ${initialHeight}`);
+
   const json = async () =>
     JSON.parse(
       fs.readFileSync(

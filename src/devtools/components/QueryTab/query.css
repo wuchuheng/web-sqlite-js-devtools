@@ -81,8 +81,11 @@
 .sql-workspace,
 .sql-results {
   display: flex;
-  min-height: 0;
   min-width: 0;
+}
+.sql-main,
+.sql-workspace {
+  min-height: 0;
   flex: 1;
 }
 .sql-main,
@@ -96,13 +99,29 @@
   overflow: auto;
 }
 .sql-editor {
-  flex: none;
-  height: clamp(100px, 30vh, 230px);
-  min-height: 64px;
-  max-height: 72%;
-  resize: vertical;
+  height: 0;
+  min-height: clamp(100px, 30vh, 230px);
   overflow: hidden;
-  border-bottom: 1px solid var(--line);
+}
+.sql-divider {
+  flex: none;
+  height: 7px;
+  cursor: row-resize;
+  touch-action: none;
+  user-select: none;
+  background: linear-gradient(var(--line) 0 0) center / 100% 1px no-repeat;
+}
+.sql-divider::after {
+  content: "";
+  display: block;
+  width: 36px;
+  height: 3px;
+  margin: 2px auto;
+  border-radius: 2px;
+  background: var(--muted);
+}
+.sql-divider:is(:hover, :active, :focus-visible)::after {
+  background: var(--brand);
 }
 .sql-editor .cm-editor {
   height: 100%;
@@ -146,15 +165,17 @@
 .sql-placeholder {
   display: flex;
   flex-direction: column;
-  flex: 1;
   justify-content: center;
   align-items: center;
   gap: 10px;
   padding: 20px;
   font-size: 13px;
 }
-.sql-results {
-  min-height: 104px;
+.sql-results,
+.sql-placeholder,
+.sql-failure {
+  /* Let the editor shrink first when result controls need more room. */
+  flex: 1 0 104px;
 }
 .sql-results .sql-tools {
   min-height: 36px;
@@ -165,7 +186,9 @@
 }
 .sql-grid {
   flex: 1;
-  min-height: 0;
+  /* Reserve the header and a row without sizing the pane to the entire table. */
+  contain: size;
+  min-height: 68px;
   overflow: auto;
 }
 .sql-grid table {
@@ -225,6 +248,7 @@
   padding: 8px 12px;
 }
 .sql-failure {
+  overflow: auto;
   padding: 14px;
   color: var(--danger);
 }

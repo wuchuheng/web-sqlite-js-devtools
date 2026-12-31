@@ -1,4 +1,10 @@
-import { useLayoutEffect, useEffect, useRef, useImperativeHandle } from "react";
+import {
+  useLayoutEffect,
+  useEffect,
+  useRef,
+  useImperativeHandle,
+  useState,
+} from "react";
 import {
   autocompletion,
   closeBrackets,
@@ -164,5 +170,76 @@ export function SqlEditor(props: EditorProps) {
       active = false;
     };
   }, [id, revision]);
-  return <div className="sql-editor" ref={host} />;
+  return (
+    <>
+      <div className="sql-editor" id="sql-editor" ref={host} />
+      <EditorDivider editor={host} />
+    </>
+  );
+}
+
+function EditorDivider({
+  editor,
+}: {
+  editor: React.RefObject<HTMLDivElement>;
+}) {
+  const dragOffset = useRef(0);
+  const [percent, setPercent] = useState(0);
+  useLayoutEffect(() => {
+    const pane = editor.current!;
+    const main = pane.parentElement!;
+    const observer = new ResizeObserver(() => {
+      setPercent(
+        Math.round((pane.offsetHeight * 100) / Math.max(1, main.scrollHeight)),
+      );
+    });
+    observer.observe(pane);
+    observer.observe(main);
+    return () => observer.disconnect();
+  }, [editor]);
+
+  function resize(height: number) {
+    editor.current!.style.height = Math.max(0, height) + "px";
+  }
+
+  return (
+    <div
+      className="sql-divider"
+      role="separator"
+      aria-label="SQL editor height"
+      aria-controls="sql-editor"
+      aria-orientation="horizontal"
+      aria-valuenow={percent}
+      tabIndex={0}
+      onPointerDown={(event) => {
+        if (event.button !== 0 || !event.isPrimary) {
+          return;
+        }
+        event.currentTarget.setPointerCapture(event.pointerId);
+        dragOffset.current =
+          event.clientY - editor.current!.getBoundingClientRect().height;
+      }}
+      onPointerMove={(event) => {
+        if (
+          event.isPrimary
+          && event.currentTarget.hasPointerCapture(event.pointerId)
+        ) {
+          resize(event.clientY - dragOffset.current);
+        }
+      }}
+      onKeyDown={(event) => {
+        const pane = editor.current!;
+        const height = {
+          ArrowUp: pane.offsetHeight - 20,
+          ArrowDown: pane.offsetHeight + 20,
+          Home: 0,
+          End: pane.parentElement!.clientHeight,
+        }[event.key];
+        if (typeof height === "number") {
+          event.preventDefault();
+          resize(height);
+        }
+      }}
+    />
+  );
 }
