@@ -70,7 +70,9 @@ The panel checks the selected connection for cursor and cancellation support. Wi
 - **Explain** shows the SQLite query plan for a read-only statement. Look for `SEARCH` and the index name when checking a filter.
 - **Stop** asks SQLite to interrupt work. Wait for confirmation. Earlier commits can survive an interruption. Check the result before deciding whether to repeat a write.
 
-**Log** retains the latest 500 entries by default. Choose 100, 500, 1,000 or 5,000. Pause freezes the visible entries while the buffer continues to receive events. Export JSON saves matching entries in display order. Binary bindings above 1 KiB show their byte count. Treat logs and exports as sensitive.
+**Log** shows all SQL by default. On connections that support log roles, the panel labels automatic reads such as schema checks and row counts with `devTool`. SQL you run in **Query** has no role label, even if the statement is identical. Older connections show all entries without the label.
+
+The buffer retains the latest 500 entries by default. Choose 100, 500, 1,000 or 5,000. **Pause** freezes the visible entries while the buffer continues to receive events. **Export JSON** saves matching entries in display order, including `message.role` when present. Binary bindings above 1 KiB show their byte count. Treat logs and exports as sensitive.
 
 ## Review a change
 

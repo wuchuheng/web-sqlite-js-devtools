@@ -43,6 +43,7 @@ export function activity(entry: LogEntry) {
     sql,
     duration,
     source,
+    role: typeof data.role === "string" ? data.role.trim() : "",
     parameters,
     transaction,
     error,

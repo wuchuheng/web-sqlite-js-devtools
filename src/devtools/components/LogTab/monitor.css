@@ -153,6 +153,13 @@
   gap: 4px 10px;
   font-variant-numeric: tabular-nums;
 }
+.monitor-role {
+  font-family: var(--mono);
+  max-width: min(16ch, 20%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .monitor-actions {
   display: flex;
   margin-left: auto;
@@ -227,13 +234,6 @@
   font-size: 13px;
   font-weight: 600;
   margin-right: 6px;
-}
-.monitor-version {
-  font: 11px var(--mono);
-  padding: 2px 6px;
-  border-radius: 4px;
-  color: var(--brand);
-  background: var(--tint);
 }
 .monitor-list .monitor-switch {
   display: flex;

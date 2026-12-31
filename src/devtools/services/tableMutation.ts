@@ -55,15 +55,21 @@ export async function mutate(
       if (resolve() !== db) {
         throw new Error(stale);
       }
+      const auto = { role: "devTool" };
       const [schema] = await tx.query<{ schema_version: number }>(
         "PRAGMA main.schema_version",
+        undefined,
+        auto,
       );
       const databases = await tx.query<{ name: string; file: string }>(
         "PRAGMA database_list",
+        undefined,
+        auto,
       );
       const [object] = await tx.query<{ sql: string; kind: string }>(
         "SELECT sql, p.type AS kind FROM main.sqlite_schema AS s JOIN pragma_table_list(?) AS p ON p.name = s.name AND p.schema='main' WHERE s.type='table' AND s.name=?",
         [change.table, change.table],
+        auto,
       );
       if (
         resolve() !== db
@@ -77,7 +83,13 @@ export async function mutate(
       const result = await tx.exec(change.sql, params);
       const changed =
         result?.changes
-        ?? (await tx.query<{ n: number }>("SELECT changes() AS n"))[0]?.n;
+        ?? (
+          await tx.query<{ n: number }>(
+            "SELECT changes() AS n",
+            undefined,
+            auto,
+          )
+        )[0]?.n;
       if (Number(changed) !== 1) {
         throw new Error(
           "Expected exactly one matching row. Refresh and review the original values.",

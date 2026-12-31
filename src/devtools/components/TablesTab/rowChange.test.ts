@@ -105,10 +105,18 @@ test("typed binding transport checks identity, schema and exactly one direct wri
     name: "live",
   };
   const tx = {
-    query: async (sql: string, params: SQLInputValue[] = []) =>
-      db.prepare(sql).all(...params),
-    exec: async (sql: string, params: SQLInputValue[]) =>
-      db.prepare(sql).run(...params),
+    query: async (
+      sql: string,
+      params: SQLInputValue[] = [],
+      options?: unknown,
+    ) => {
+      assert.deepEqual(options, { role: "devTool" });
+      return db.prepare(sql).all(...params);
+    },
+    exec: async (sql: string, params: SQLInputValue[], options?: unknown) => {
+      assert.equal(options, undefined);
+      return db.prepare(sql).run(...params);
+    },
   };
   const instance = {
     transaction: async (fn: (connection: typeof tx) => Promise<void>) => {

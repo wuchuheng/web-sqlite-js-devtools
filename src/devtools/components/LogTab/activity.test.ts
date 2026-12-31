@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { LogEntry } from "../../hooks/useLogStreaming";
 import { SqlText } from "../../utils/sqlHighlighter";
 import { activity, matches, type Filters } from "./activity";
+import { exportLogs } from "./exportLogs";
 import { LogList } from "./LogList";
 
 const base: LogEntry = {
@@ -32,6 +33,37 @@ const filters: Filters = {
   search: "alice",
   level: "debug",
 };
+
+test("roles label identical statements without filtering or changing the export", async () => {
+  const all: Filters = {
+    ...filters,
+    category: "All",
+    source: "",
+    search: "",
+    level: "",
+  };
+  const rows = [" devTool ", "", "  ", undefined, 42]
+    .map((role) =>
+      activity({
+        ...base,
+        migration: "1.0.0",
+        message: { sql: "SELECT 1", source: "devtools", role },
+      }),
+    )
+    .filter((row) => matches(row, all));
+  const html = renderToStaticMarkup(
+    createElement(LogList, { rows, threshold: 100, send: () => {} }),
+  );
+  equal(html.match(/class="monitor-summary"/g)?.length, 5);
+  equal(html.includes("1.0.0"), false);
+  equal(html.match(/class="monitor-role"/g)?.length, 1);
+  match(html, /class="monitor-role" title="devTool">devTool<\/span>/);
+  const events = JSON.parse(
+    await exportLogs(rows.map((row) => row.entry)).text(),
+  );
+  equal(events[0].message.role, " devTool ");
+  equal(events[0].migration, "1.0.0");
+});
 
 test("source, timing, bound parameters and transaction filters compose", () => {
   const row = activity(base);

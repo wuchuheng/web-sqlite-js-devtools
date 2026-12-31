@@ -39,6 +39,7 @@ export function LogList({ rows, threshold, send }: Props) {
           parameters,
           error,
           source,
+          role,
         } = rows[index];
         const row = {
           ref: measure,
@@ -70,8 +71,10 @@ export function LogList({ rows, threshold, send }: Props) {
                 {time.toTimeString().slice(0, 8)}.
                 {String(time.getMilliseconds()).padStart(3, "0")}
               </time>
-              {entry.migration && (
-                <span className="monitor-version">{entry.migration}</span>
+              {role && (
+                <span className="monitor-role" title={role}>
+                  {role}
+                </span>
               )}
               <button
                 type="button"

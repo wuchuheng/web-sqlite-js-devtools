@@ -236,6 +236,7 @@ export async function inspectDatabase(
   if (!db) {
     return stale;
   }
+  const auto = { role: "devTool" };
   // Chrome serializes executeScript arguments and results as JSON. Tag only
   // values SQLite never returns as native JSON, preserving arbitrary column names.
   const ok = <T>(data: T) => {
@@ -258,7 +259,7 @@ export async function inspectDatabase(
       throw new Error(stale.error);
     }
     if (db.devTool?.execute) {
-      const result = await db.devTool.execute(sql, params);
+      const result = await db.devTool.execute(sql, params, auto);
       if (result.truncated) {
         throw new Error("Too many schema entries for this view.");
       }
@@ -268,7 +269,7 @@ export async function inspectDatabase(
         ),
       ) as Record<string, unknown>[];
     }
-    return db.query<Record<string, unknown>>(sql, params);
+    return db.query<Record<string, unknown>>(sql, params, auto);
   };
 
   const countTables = async (tables: string[]) => {
@@ -380,7 +381,7 @@ export async function inspectDatabase(
       case "objects": {
         if (command.type === "overview" && !command.includeObjects) {
           return ok({
-            version: (await db.devTool?.getInfo?.())?.version ?? null,
+            version: (await db.devTool?.getInfo?.(auto))?.version ?? null,
             objects: [],
             counts: {},
           });
@@ -395,7 +396,7 @@ export async function inspectDatabase(
         if (command.type === "objects") {
           return ok(objects);
         }
-        const version = (await db.devTool?.getInfo?.())?.version ?? null;
+        const version = (await db.devTool?.getInfo?.(auto))?.version ?? null;
         const tables = objects
           .filter((o) => o.type === "table" && typeof o.name === "string")
           .map((o) => String(o.name));
@@ -420,12 +421,12 @@ export async function inspectDatabase(
         ) {
           return { success: false, unsupported: true };
         }
-        return ok(await db.devTool.getInfo());
+        return ok(await db.devTool.getInfo(auto));
       case "releases":
         if (typeof db.devTool?.getReleases !== "function") {
           return { success: false, unsupported: true };
         }
-        return ok(await db.devTool.getReleases());
+        return ok(await db.devTool.getReleases(auto));
       case "preview":
         if (typeof db.devTool?.previewSeed !== "function") {
           return { success: false, unsupported: true };
@@ -551,7 +552,7 @@ export async function inspectDatabase(
       }
       case "version": {
         if (db.devTool?.getInfo) {
-          return ok({ version: (await db.devTool.getInfo()).version });
+          return ok({ version: (await db.devTool.getInfo(auto)).version });
         }
         try {
           const [row] = await query("PRAGMA user_version");
@@ -1048,6 +1049,8 @@ export async function saveFileInPage(
       if (exportName) {
         const [main] = await db.query<{ file: string }>(
           "SELECT file FROM pragma_database_list WHERE name='main'",
+          undefined,
+          { role: "devTool" },
         );
         if (main?.file.replace(/^\//, "") !== filePath) {
           throw new Error("The current migration changed. Export again.");

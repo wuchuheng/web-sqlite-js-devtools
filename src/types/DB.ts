@@ -94,6 +94,8 @@ export interface PreparedStatement {
   readonly stmtId?: number;
 }
 
+type SqlLogOptions = { role?: string };
+
 /** Primary DB interface used by client code. */
 export interface DBInterface {
   export?(options?: { signal?: AbortSignal }): Promise<File>;
@@ -110,7 +112,11 @@ export interface DBInterface {
    * @param sql - SELECT SQL to execute.
    * @param params - Optional bind parameters for the query.
    */
-  query<T = unknown>(sql: string, params?: SQLParams): Promise<T[]>;
+  query<T = unknown>(
+    sql: string,
+    params?: SQLParams,
+    options?: SqlLogOptions,
+  ): Promise<T[]>;
 
   /**
    * Run a callback inside a transaction. The implementation should BEGIN before calling `fn`
@@ -176,7 +182,7 @@ export type DevTool = {
   execute?(
     sql: string,
     params?: SQLParams,
-    options?: { signal?: AbortSignal },
+    options?: { signal?: AbortSignal } & SqlLogOptions,
   ): Promise<ConsoleResult>;
   openCursor?(
     sql: string,
@@ -189,8 +195,8 @@ export type DevTool = {
     ): Promise<{ rows: SqlValue[][]; duration: number; done: boolean }>;
     close(): Promise<void>;
   }>;
-  getInfo?(): Promise<DatabaseInfo>;
-  getReleases?(): Promise<ReleaseInfo[]>;
+  getInfo?(options?: SqlLogOptions): Promise<DatabaseInfo>;
+  getReleases?(options?: SqlLogOptions): Promise<ReleaseInfo[]>;
   previewSeed?(seedSQL: string): Promise<void>;
   /**
    * Create a new dev version using migration and seed SQL.

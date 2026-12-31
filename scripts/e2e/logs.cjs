@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
+const { library } = require("./fixture.cjs");
 
 module.exports = async ({
   page,
@@ -9,6 +10,7 @@ module.exports = async ({
   change,
   download,
   tab,
+  editor,
   measure,
   shot,
   check,
@@ -165,4 +167,66 @@ module.exports = async ({
     await panel("document.querySelectorAll('.monitor-summary').length"),
     0,
   );
+
+  const sql = "SELECT sqlite_version() AS sqliteVersion";
+  const supportsRole =
+    library.localeCompare("3.0.1", "en", { numeric: true }) >= 0;
+  await click("aside button", "Refresh structure and rows");
+  await waitLabel(
+    "Refreshed table counts",
+    "Array.from(document.querySelectorAll('.monitor-summary code')).some(el => el.textContent.startsWith('SELECT count(*) AS n FROM main.'))",
+  );
+  const refresh = await exported();
+  const catalog = refresh.filter(({ message }) =>
+    message.sql?.includes("FROM main.sqlite_schema"),
+  );
+  assert.equal(catalog.length, 1, "Refresh should read the catalog once");
+  assert.equal(catalog[0].message.role, supportsRole ? "devTool" : undefined);
+  assert.equal(
+    refresh.filter(({ message }) =>
+      message.sql?.startsWith("SELECT count(*) AS n FROM main."),
+    ).length,
+    1,
+    "Refresh should batch the table counts once",
+  );
+  await search(sql);
+  await waitLabel("Automatic reads are visible", `${first} === '${sql}'`);
+  await tab("Query");
+  await editor(sql);
+  await click(".sql-run", "Run SQL");
+  await waitLabel(
+    "Manual SQL",
+    "!!document.querySelector('.sql-grid tbody td')",
+  );
+  await page.evaluate((sql) => window.sqlite.bench.query(sql), sql);
+  await tab("Log");
+  await search(sql);
+  await waitLabel(
+    "App, Query and panel reads",
+    `${first} === '${sql}' && document.querySelectorAll('.monitor-summary').length >= 3`,
+  );
+  const events = await exported();
+  const reads = events.filter(({ message }) => message.source === "internal");
+  assert.equal(reads.length, 1, "Refresh should read the SQLite version once");
+  assert.deepEqual(
+    events
+      .filter(({ message }) => message.source !== "internal")
+      .map(({ message }) => message.source),
+    ["app", "devtools"],
+  );
+  for (const { message } of events) {
+    assert.equal(message.sql, sql);
+    if (supportsRole && message.source === "internal") {
+      assert.equal(message.role, "devTool");
+    } else {
+      assert(!("role" in message));
+    }
+  }
+  assert.deepEqual(
+    await panel(
+      "Array.from(document.querySelectorAll('.monitor-role'), el => el.textContent)",
+    ),
+    supportsRole ? ["devTool"] : [],
+  );
+  await shot("logs-roles");
 };
