@@ -57,15 +57,27 @@ export function setLogLimit(limit: number) {
 }
 let revision = 0;
 let broadRevision = 0;
+let lastChangeId: number | undefined;
 const tableRevisions = new Map<string, number>();
 
 export function receiveChange(
   target: DatabaseTarget & Pick<ChangeMessage, "tables">,
 ) {
   if (currentSelection(target)) {
+    let tables = target.tables;
+    if (target.changeId !== undefined) {
+      if (lastChangeId !== undefined && target.changeId <= lastChangeId) {
+        return;
+      }
+      // A gap means the worker missed changes whose table names are unknown.
+      if (lastChangeId === undefined || target.changeId !== lastChangeId + 1) {
+        tables = null;
+      }
+      lastChangeId = target.changeId;
+    }
     revision++;
-    if (target.tables?.length) {
-      for (const name of target.tables) {
+    if (tables?.length) {
+      for (const name of tables) {
         tableRevisions.set(name, revision);
       }
     } else {
@@ -108,11 +120,18 @@ export function currentSelection(target?: DatabaseTarget | null) {
 }
 
 export function selectTarget(target?: DatabaseTarget | null) {
-  if (currentSelection(target) || (!selected && !target)) {
+  if (target && currentSelection(target)) {
+    if (target.changeId !== undefined) {
+      receiveChange(target);
+    }
+    return;
+  }
+  if (!selected && !target) {
     return;
   }
   // A → B → A must invalidate work still pending from the first selection.
   selected = target ? { ...target } : undefined;
+  lastChangeId = target?.changeId;
   revision = broadRevision = 0;
   tableRevisions.clear();
   migration = undefined;

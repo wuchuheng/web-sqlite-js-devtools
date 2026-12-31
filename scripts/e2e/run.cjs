@@ -182,7 +182,8 @@ async function main() {
         "scale",
         "endurance",
         "deep-query",
-        "database-motion",
+        "reconnect",
+        "database-motion", // Leaves the panel on the database chooser.
       );
     }
     for (const name of suites) {

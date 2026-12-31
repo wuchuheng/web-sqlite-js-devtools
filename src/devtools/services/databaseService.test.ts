@@ -28,6 +28,7 @@ import {
   queryTableData,
 } from "./databaseService";
 import {
+  currentSelection,
   receiveLog,
   observeMigration,
   receiveChange,
@@ -36,6 +37,44 @@ import {
   selectedLogs,
   selectTarget,
 } from "./inspectionSession";
+
+test("same-instance snapshots keep logs and only invalidate reads for missed changes", (t) => {
+  const target = {
+    tabId: 1,
+    frameId: 5,
+    documentId: "doc",
+    instanceId: "a",
+    name: "db",
+    changeId: 3,
+  };
+  selectTarget(target);
+  t.after(() => selectTarget());
+  const selection = currentSelection(target);
+  receiveLog({
+    ...target,
+    database: "db",
+    type: "log-entry",
+    message: "retained",
+    timestamp: 1,
+    level: "info",
+  });
+  const logs = selectedLogs(target);
+  selectTarget({ ...target });
+  equal(currentSelection(target), selection);
+  equal(selectedRevision(target), 0);
+  receiveChange({ ...target, changeId: 4, tables: ["todos"] });
+  selectTarget({ ...target, changeId: 4 });
+  selectTarget(target);
+  equal(selectedRevision(target, "todos"), 1);
+  equal(selectedRevision(target, "other"), 0);
+  selectTarget({ ...target, changeId: 5 });
+  receiveChange({ ...target, changeId: 5, tables: ["todos"] });
+  equal(selectedRevision(target, "other"), 2);
+  receiveChange({ ...target, changeId: 7, tables: ["todos"] });
+  equal(selectedRevision(target, "other"), 3);
+  equal(selectedLogs(target), logs);
+  equal(currentSelection(target), selection);
+});
 
 test("table revisions retain every touched table until an unscoped change or a new connection", (t) => {
   const target = {
@@ -383,6 +422,34 @@ test("only the selected document and live instance receive commands, replies and
       equal((await exportCurrent(target)).success, false);
       equal(downloaded.length, 4);
       Reflect.deleteProperty(db, "export");
+    },
+  );
+
+  await t.test(
+    "deletes recheck the live instance even before a new snapshot arrives",
+    async (t) => {
+      const removed: string[] = [];
+      const directory = {
+        getDirectoryHandle: async () => directory,
+        values: () => [],
+        removeEntry: async (name: string) => removed.push(name),
+      };
+      Object.assign(navigator, {
+        storage: { getDirectory: async () => directory },
+      });
+      t.after(() => {
+        Reflect.deleteProperty(navigator, "storage");
+        Object.assign(page, { sqlite: snapshot(db) });
+      });
+      const scope = { ...(await getStorage(target)).data!, target };
+      const file = scope.directory + "/note.txt";
+      const folder = scope.directory + "/notes";
+      ok((await deleteOpfsFile(scope, file)).success);
+      ok((await deleteOpfsDirectory(scope, folder)).success);
+      Object.assign(page, { sqlite: snapshot({ ...db }) });
+      equal((await deleteOpfsFile(scope, file)).success, false);
+      equal((await deleteOpfsDirectory(scope, folder)).success, false);
+      deepStrictEqual(removed, ["note.txt", "notes"]);
     },
   );
 

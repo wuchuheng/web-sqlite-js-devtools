@@ -45,13 +45,14 @@ export function tabState(
   for (const { documentId, frameId, snapshot } of sessions) {
     const { status, error } = snapshot;
     docs.push({ documentId, frameId, status, error });
-    for (const { name, instanceId } of snapshot.databases) {
+    for (const { name, instanceId, changeId } of snapshot.databases) {
       const db = {
         tabId,
         frameId,
         documentId,
         name,
         instanceId,
+        ...(changeId !== undefined && { changeId }),
         frame: snapshot.frame,
       };
       databases.push(db);

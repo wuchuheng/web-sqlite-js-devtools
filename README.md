@@ -146,7 +146,9 @@ local-demo/
 
 The initial version `0.0.0` is reserved. A development copy named `0.0.1` adds `versions/0.0.1.dev.sqlite3`. Formal versions use `versions/<version>.sqlite3`. DevTools also recognizes the older `<name>.sqlite3/` layout used by `2.3.1` and `2.4.0-beta.0`, with `release.sqlite3` and data files such as `default.sqlite3` in the same directory.
 
-The Playground uses `local-playback` for automatic playback and `local-demo` for manual practice. After a page reload, select the new connection before running SQL. If the extension worker stops while you are inspecting a database, the panel requests a fresh snapshot. It resumes the previous selection only when both the document and the database instance still match.
+The Playground uses `local-playback` for automatic playback and `local-demo` for manual practice. After a page reload, select the new connection before running SQL.
+
+If the extension worker stops, the panel reconnects and checks the page's in-memory list of open databases. When the same document and database instance return unchanged, the panel keeps your Log view without running SQL. If the page reports missed changes, the usual refresh rules apply. Log events emitted during a disconnect may be missing.
 
 ![OPFS shows the current data file and system metadata in the selected database directory](screenshots/beta-opfs.png)
 

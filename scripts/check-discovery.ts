@@ -66,12 +66,28 @@ first.callbacks.forEach((fn) =>
   fn({ level: "debug", data: { bind: [new Uint8Array(1024 * 1024)] } }),
 );
 assert.deepEqual(logs[1].message, { bind: ["BLOB · 1048576 B"] });
+const data = { sql: "SELECT 1", source: "internal", role: "devTool" };
+first.callbacks.forEach((fn) => fn({ level: "debug", data }));
+assert.deepEqual(logs.at(-1)?.message, data);
 first.watchers.forEach((fn) => fn());
-const changed = { type: "changed", name, instanceId, tables: null };
+const changed = {
+  type: "changed",
+  name,
+  instanceId,
+  tables: null,
+  changeId: 1,
+};
 assert.deepEqual(changes, [changed]);
 const tables = ["todos", "my notes", "__proto__"];
 first.watchers.forEach((fn) => fn({ tables }));
-assert.deepEqual(changes[1], { ...changed, tables });
+assert.deepEqual(changes[1], { ...changed, tables, changeId: 2 });
+page.dispatchEvent(new Event(INSPECT));
+assert.equal(last().databases[0].changeId, 2);
+for (const changeId of [-1, 1.5, "2", null]) {
+  const detail = JSON.stringify({ ...changed, changeId });
+  const safe = readReport(new CustomEvent(REPORT, { detail }));
+  assert.ok(safe && !("changeId" in safe));
+}
 for (const tables of [undefined, [], "todos", ["todos", 2]]) {
   const detail = JSON.stringify({ ...changed, tables, frameId: 7 });
   assert.deepEqual(readReport(new CustomEvent(REPORT, { detail })), changed);

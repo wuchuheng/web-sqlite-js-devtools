@@ -132,6 +132,7 @@ async function bindFile({ operation, args }: Request, target: DatabaseTarget) {
     if (isDatabaseFile(path) || active.startsWith(path + "/")) {
       throw denied;
     }
+    args[1] = target;
   }
 }
 

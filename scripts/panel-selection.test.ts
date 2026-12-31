@@ -1,6 +1,12 @@
 import { strict as assert } from "node:assert";
-import { test } from "node:test";
-import { subscribeToTab, type TabState } from "../src/shared/messages";
+import { test, type TestContext } from "node:test";
+import {
+  subscribeToTab,
+  type TabState,
+  type ChangeMessage,
+} from "../src/shared/messages";
+import { inspectedWindowBridge } from "../src/devtools/bridge/inspectedWindow";
+import { stopQuery } from "../src/devtools/services/querySession";
 import { tabState } from "../src/background/iconState";
 import {
   databaseId,
@@ -141,18 +147,19 @@ test("a detached document and an initialized empty page have distinct messages",
   );
 });
 
-test("a worker disconnect recovers once per established connection, without retries on failed handshakes", (t) => {
+function mockPanel(t: TestContext) {
   const panel = new EventTarget();
-  const ports: { receive: (msg: TabState) => void; disconnect: () => void }[] =
+  type Message = TabState | ChangeMessage;
+  const ports: { receive: (msg: Message) => void; disconnect: () => void }[] =
     [];
   const runtime = {
     onMessage: { addListener() {}, removeListener() {} },
     connect() {
       const port = {
-        receive: (_msg: TabState) => {},
+        receive: (_msg: Message) => {},
         disconnect: () => {},
         onMessage: {
-          addListener(fn: (msg: TabState) => void) {
+          addListener(fn: (msg: Message) => void) {
             port.receive = fn;
           },
         },
@@ -166,11 +173,27 @@ test("a worker disconnect recovers once per established connection, without retr
       return port;
     },
   };
-  Object.assign(globalThis, { window: panel, chrome: { runtime } });
+  Object.assign(globalThis, {
+    window: panel,
+    chrome: {
+      runtime,
+      devtools: { inspectedWindow: { tabId: 42 } },
+      scripting: {
+        executeScript: async () => [
+          { ...top, result: { success: true, data: "null" } },
+        ],
+      },
+    },
+  });
   t.after(() => {
     Reflect.deleteProperty(globalThis, "window");
     Reflect.deleteProperty(globalThis, "chrome");
   });
+  return { panel, ports };
+}
+
+test("a worker disconnect recovers once per established connection, without retries on failed handshakes", (t) => {
+  const { panel, ports } = mockPanel(t);
   const statuses: string[] = [];
   const stop = subscribeToTab(42, (view) => statuses.push(view.status));
   ports[0].receive(state);
@@ -190,4 +213,64 @@ test("a worker disconnect recovers once per established connection, without retr
   stop();
   panel.dispatchEvent(new Event("focus"));
   assert.equal(ports.length, 4);
+});
+
+test("a worker restart preserves the panel until the open frames report, even after a sibling error", async (t) => {
+  const { ports } = mockPanel(t);
+  const states: TabState[] = [];
+  const changes: ChangeMessage[] = [];
+  const stop = inspectedWindowBridge.subscribe(
+    (view) => states.push(view),
+    () => {},
+    (change) => changes.push(change),
+  );
+  ports[0].receive(state);
+  const pending = stopQuery(top, "before");
+  ports[0].disconnect();
+  ports[1].receive(tabState(42, [page]));
+  ports[1].receive({ ...tabState(42, [page]), error: "Another frame failed" });
+  const change: ChangeMessage = { ...top, type: "changed", tables: ["users"] };
+  ports[1].receive(change);
+  assert.deepEqual(states, [state]);
+  // A missing sibling must not block Stop or buffer the main frame's changes.
+  assert.equal((await stopQuery(top, "during")).success, true);
+  assert.deepEqual(changes, [change]);
+  ports[1].receive(state);
+  assert.equal((await pending).success, true);
+  assert.deepEqual(changes, [change]);
+  assert.deepEqual(states, [state, state]);
+  ports[1].disconnect();
+  ports[2].receive(reopened);
+  assert.equal(states.at(-1), reopened);
+  ports[2].disconnect();
+  ports[3].disconnect();
+  assert.equal(states.at(-1)?.status, "detached");
+  assert.equal(ports.length, 4);
+  stop();
+});
+
+test("a missing frame eventually detaches, a surviving connection can recover again, and cleanup cancels the wait", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { ports } = mockPanel(t);
+  const states: TabState[] = [];
+  const stop = inspectedWindowBridge.subscribe(
+    (view) => states.push(view),
+    () => {},
+    () => {},
+  );
+  ports[0].receive(state);
+  ports[0].disconnect();
+  const partial = tabState(42, [page]);
+  ports[1].receive(partial);
+  t.mock.timers.tick(2000);
+  assert.deepEqual(states, [state, partial]);
+  ports[1].disconnect();
+  assert.equal(ports.length, 3);
+  t.mock.timers.tick(2000);
+  assert.equal(states.at(-1)?.status, "detached");
+  ports[2].receive(state);
+  ports[2].disconnect();
+  stop();
+  t.mock.timers.tick(2000);
+  assert.equal(states.at(-1), state);
 });

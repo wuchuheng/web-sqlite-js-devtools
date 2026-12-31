@@ -99,8 +99,8 @@ test("only the bundled panel can address a live offscreen instance and its own f
   changes.get("a")!({ tables: ["todos", "tags"] });
   changes.get("b")!();
   deepEqual(first.changes, [
-    { ...a, type: "changed", tables: ["todos", "tags"] },
-    { ...b, type: "changed", tables: null },
+    { ...a, type: "changed", tables: ["todos", "tags"], changeId: 1 },
+    { ...b, type: "changed", tables: null, changeId: 1 },
   ]);
   deepEqual(second.changes, first.changes);
   const exec = (target: DatabaseTarget) =>

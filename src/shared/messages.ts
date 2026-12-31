@@ -1,5 +1,5 @@
 /** Chrome supplies all document IDs. Frame descriptions are for display only. */
-export type Instance = { name: string; instanceId: string };
+export type Instance = { name: string; instanceId: string; changeId?: number };
 type FrameDescription = { title: string; host: string; path: string };
 export type DatabaseTarget = Instance & {
   tabId: number;
@@ -58,6 +58,24 @@ export function subscribeToTab(
 ): () => void {
   let port: chrome.runtime.Port | undefined;
   let detached = false;
+  let lastState: TabState | undefined;
+  let partial: TabState | undefined;
+  let recovery: ReturnType<typeof setTimeout> | undefined;
+  const offline: TabState = {
+    tabId,
+    status: "detached",
+    docs: [],
+    databases: [],
+  };
+
+  function publish(state: TabState) {
+    clearTimeout(recovery);
+    recovery = undefined;
+    partial = undefined;
+    lastState = state;
+    detached = state.status === "detached";
+    onState(state);
+  }
 
   const connect = () => {
     if (port) {
@@ -66,7 +84,6 @@ export function subscribeToTab(
     const next = chrome.runtime.connect({ name: PANEL_PORT + tabId });
     port = next;
     detached = false;
-    let connected = false;
     next.onMessage.addListener(
       (message: TabState | LogEntryMessage | ChangeMessage) => {
         if (port !== next || message.tabId !== tabId) {
@@ -79,16 +96,32 @@ export function subscribeToTab(
             onLog?.(message);
           }
         } else {
-          connected = message.status === "connected";
-          detached = message.status === "detached";
-          onState(message);
+          // A restarted worker reports one frame at a time, often the empty parent first.
+          if (
+            recovery !== undefined
+            && (!message.error || message.docs.length > 0)
+            && lastState?.databases.some(
+              (db) => !message.docs.some((doc) => doc.frameId === db.frameId),
+            )
+          ) {
+            partial = message;
+            return;
+          }
+          publish(message);
         }
       },
     );
     next.onDisconnect.addListener(() => {
       if (port === next) {
         port = undefined;
-        onState({ tabId, status: "detached", docs: [], databases: [] });
+        const connected =
+          recovery === undefined && lastState?.status === "connected";
+        if (connected && onChange) {
+          // Preserve the live panel while frames report. The popup has no selection.
+          recovery = setTimeout(() => publish(partial ?? offline), 1500);
+        } else {
+          publish(offline);
+        }
         // A worker restart drops a healthy Port. A failed handshake must not loop.
         if (connected) {
           connect();
@@ -117,6 +150,7 @@ export function subscribeToTab(
   window.addEventListener("pageshow", resume);
   connect();
   return () => {
+    clearTimeout(recovery);
     chrome.runtime.onMessage.removeListener(onAvailable);
     window.removeEventListener("focus", resume);
     window.removeEventListener("pageshow", resume);

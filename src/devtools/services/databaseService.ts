@@ -641,7 +641,7 @@ async function request<C extends Command>(
     });
     // The legacy console has no onChange. Refresh once after its own commands only.
     if (command.type === "console" && data.changes === undefined) {
-      receiveChange(selection);
+      receiveChange({ ...selection, changeId: undefined });
     }
     return { success: true, data };
   } catch (error) {
@@ -1070,7 +1070,10 @@ async function saveFile(
   });
 }
 
-export async function deleteFileInPage(filePath: string) {
+export async function deleteFileInPage(
+  filePath: string,
+  target: DatabaseTarget,
+) {
   try {
     const ok = <T>(data: T) => ({ success: true as const, data });
     const fail = (message: string) => ({
@@ -1104,6 +1107,13 @@ export async function deleteFileInPage(filePath: string) {
 
     // Phase 2: Delete file
     const filename = pathParts[pathParts.length - 1];
+    const resolve = Reflect.get(
+      window,
+      Symbol.for("web-sqlite-devtools.resolve"),
+    );
+    if (!resolve?.(target.name, target.instanceId)) {
+      return fail("The selected connection closed.");
+    }
     try {
       await currentDir.removeEntry(filename, { recursive: false });
     } catch {
@@ -1127,11 +1137,14 @@ export const deleteOpfsFile = async (
   return inspectedWindowBridge.execute({
     options: { database: scope.target },
     func: deleteFileInPage,
-    args: [path],
+    args: [path, scope.target],
   });
 };
 
-export async function deleteDirectoryInPage(dirPath: string) {
+export async function deleteDirectoryInPage(
+  dirPath: string,
+  target: DatabaseTarget,
+) {
   try {
     const ok = <T>(data: T) => ({ success: true as const, data });
     const fail = (message: string) => ({
@@ -1182,6 +1195,13 @@ export async function deleteDirectoryInPage(dirPath: string) {
     }
 
     // Delete recursively
+    const resolve = Reflect.get(
+      window,
+      Symbol.for("web-sqlite-devtools.resolve"),
+    );
+    if (!resolve?.(target.name, target.instanceId)) {
+      return fail("The selected connection closed.");
+    }
     try {
       await currentDir.removeEntry(dirname, { recursive: true });
     } catch {
@@ -1205,7 +1225,7 @@ export const deleteOpfsDirectory = async (
   return inspectedWindowBridge.execute({
     options: { database: scope.target },
     func: deleteDirectoryInPage,
-    args: [path],
+    args: [path, scope.target],
   });
 };
 

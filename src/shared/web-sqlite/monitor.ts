@@ -63,6 +63,7 @@ function report(message: PageMessage): void {
 type Observation = {
   db: DBInterface;
   instanceId: string;
+  changeId?: number;
   unsubscribe: () => void;
 };
 
@@ -111,11 +112,14 @@ export function monitorAndNotifyBackground(): () => void {
         }
       });
       const stopChanges = db.onChange?.((change) => {
-        if (active.get(name)?.db === db) {
+        const observed = active.get(name);
+        if (observed?.db === db) {
+          observed.changeId = (observed.changeId ?? 0) + 1;
           report({
             type: "changed",
             name,
             instanceId,
+            changeId: observed.changeId,
             tables: change?.tables ?? null,
           });
         }
@@ -123,6 +127,7 @@ export function monitorAndNotifyBackground(): () => void {
       active.set(name, {
         db,
         instanceId,
+        changeId: stopChanges ? 0 : undefined,
         unsubscribe: () => {
           stopChanges?.();
           unsubscribe();
@@ -159,9 +164,10 @@ export function monitorAndNotifyBackground(): () => void {
       report({
         type: "snapshot",
         status: !page ? "absent" : active.size ? "connected" : "ready",
-        databases: Array.from(active, ([name, { instanceId }]) => ({
+        databases: Array.from(active, ([name, { instanceId, changeId }]) => ({
           name,
           instanceId,
+          changeId,
         })),
       });
     } catch (error) {

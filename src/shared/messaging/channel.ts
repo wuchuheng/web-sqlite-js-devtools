@@ -16,6 +16,14 @@ function isInstance(value: unknown): value is Instance {
   );
 }
 
+function identity({ name, instanceId, changeId }: Instance): Instance {
+  return changeId !== undefined
+    && Number.isSafeInteger(changeId)
+    && changeId >= 0
+    ? { name, instanceId, changeId }
+    : { name, instanceId };
+}
+
 export function readReport(event: Event): PageMessage | undefined {
   if (!(event instanceof CustomEvent) || typeof event.detail !== "string") {
     return undefined;
@@ -41,18 +49,14 @@ export function readReport(event: Event): PageMessage | undefined {
       type: "snapshot",
       status: message.status,
       error: message.error,
-      databases: message.databases.map(({ name, instanceId }: Instance) => ({
-        name,
-        instanceId,
-      })),
+      databases: message.databases.map(identity),
     };
   }
   if (message?.type === "changed" && isInstance(message)) {
     const tables = "tables" in message ? message.tables : null;
     return {
       type: "changed",
-      name: message.name,
-      instanceId: message.instanceId,
+      ...identity(message),
       tables:
         Array.isArray(tables)
         && tables.length > 0
