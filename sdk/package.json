@@ -1,6 +1,6 @@
 {
   "name": "web-sqlite-js-devtools",
-  "version": "2.0.1",
+  "version": "2.0.7",
   "description": "Development-only SQLite panel for a Chrome extension's own offscreen document",
   "author": "wuchuheng",
   "homepage": "https://web-sqlite-js.wuchuheng.com/devtools",

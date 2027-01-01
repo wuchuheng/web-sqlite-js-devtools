@@ -21,6 +21,7 @@ export default [
       "*.config.ts",
       ".chromiumCache/**",
       "src/types/**", // Type definition files - unused vars are expected
+      "package/**", // Ignore package folder for monorepo
     ],
   },
 
